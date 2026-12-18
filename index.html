@@ -118,6 +118,17 @@
             </span>
             <span class="nav-item__count" id="navCountCalendario">0</span>
           </button>
+
+          <button type="button" class="nav-item" data-section="estadisticas" id="navEstadisticas">
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="20" x2="18" y2="10"></line>
+                <line x1="12" y1="20" x2="12" y2="4"></line>
+                <line x1="6" y1="20" x2="6" y2="14"></line>
+              </svg>
+              <span>Estadísticas</span>
+            </span>
+          </button>
         </div>
 
         <div class="nav-group">
@@ -351,6 +362,9 @@
             <button type="button" class="btn btn--secondary" data-jump-section="calendario" id="btnDashOpenCalendar">
               Calendario →
             </button>
+            <button type="button" class="btn btn--secondary" data-jump-section="estadisticas" id="btnDashOpenStats">
+              Estadísticas →
+            </button>
             <button type="button" class="btn btn--ghost" data-jump-section="colaboradores" id="btnDashOpenCollab">
               Colaboradores
             </button>
@@ -403,57 +417,6 @@
               </div>
             </article>
           </div>
-
-          <!-- Gráfica principal de líneas: Evolución por fases -->
-          <article class="panel-card chart-card">
-            <header class="panel-card__header">
-              <div>
-                <h2 class="panel-card__title">Evolución por fases</h2>
-                <p class="panel-card__subtitle">
-                  Seguimiento diario de tareas e incidencias en Pendiente, En progreso, En revisión y Resuelto.
-                </p>
-              </div>
-              <div class="chart-controls">
-                <div class="view-switch" role="group" aria-label="Filtrar serie por tipo" id="chartTypeSwitch">
-                  <button type="button" class="view-switch__btn is-active" data-chart-type="all">Todos</button>
-                  <button type="button" class="view-switch__btn" data-chart-type="tarea">Tareas</button>
-                  <button type="button" class="view-switch__btn" data-chart-type="incidencia">Incidencias</button>
-                </div>
-                <div class="view-switch" role="group" aria-label="Rango temporal" id="chartRangeSwitch">
-                  <button type="button" class="view-switch__btn" data-chart-range="7">7D</button>
-                  <button type="button" class="view-switch__btn is-active" data-chart-range="14">14D</button>
-                  <button type="button" class="view-switch__btn" data-chart-range="30">30D</button>
-                </div>
-              </div>
-            </header>
-
-            <div class="chart-legend" id="chartPhaseLegend" role="group" aria-label="Alternar líneas por fase">
-              <button type="button" class="legend-toggle is-active" data-chart-phase="pendiente">
-                <span class="status-dot status-dot--pendiente"></span>
-                <span>Pendiente</span>
-                <strong id="legendCount-pendiente">0</strong>
-              </button>
-              <button type="button" class="legend-toggle is-active" data-chart-phase="en_progreso">
-                <span class="status-dot status-dot--en_progreso"></span>
-                <span>En progreso</span>
-                <strong id="legendCount-en_progreso">0</strong>
-              </button>
-              <button type="button" class="legend-toggle is-active" data-chart-phase="en_revision">
-                <span class="status-dot status-dot--en_revision"></span>
-                <span>En revisión</span>
-                <strong id="legendCount-en_revision">0</strong>
-              </button>
-              <button type="button" class="legend-toggle is-active" data-chart-phase="resuelto">
-                <span class="status-dot status-dot--resuelto"></span>
-                <span>Resuelto</span>
-                <strong id="legendCount-resuelto">0</strong>
-              </button>
-            </div>
-
-            <div class="chart-stage" id="phaseLineChartWrap">
-              <div class="chart-tooltip" id="chartTooltip" hidden></div>
-            </div>
-          </article>
 
           <!-- Fila inferior de estadísticas agregadas -->
           <div class="analytics-grid">
@@ -1184,6 +1147,164 @@
 
           <!-- Contenedor interactivo del calendario mensual -->
           <div class="panel-card calendar-board-card" id="calendarBoardContainer"></div>
+        </section>
+
+        <!-- ================================================================
+             SECCIÓN ESTADÍSTICAS (Analítica completa y gráficos del servicio)
+             ================================================================ -->
+        <section id="sectionEstadisticas" class="section-stack" aria-label="Estadísticas y gráficos avanzados" hidden>
+          <!-- Barra de filtros globales de Estadísticas -->
+          <div class="toolbar stats-toolbar" role="region" aria-label="Filtros de estadísticas">
+            <div class="stats-toolbar__left">
+              <select id="statsSectionFilter" class="select" aria-label="Filtrar por sección orgánica">
+                <option value="all">Sección: Todas</option>
+                <option value="Dirección del Servicio">Dirección del Servicio</option>
+                <option value="Gestión Tributaria">Gestión Tributaria</option>
+                <option value="Inspección">Inspección</option>
+                <option value="Catastro">Catastro</option>
+                <option value="Apoyo transversal">Apoyo transversal</option>
+              </select>
+
+              <div class="view-switch" id="statsTypeSwitch" role="group" aria-label="Filtrar por tipo de registro">
+                <button type="button" class="view-switch__btn is-active" data-stats-type="all">Todos</button>
+                <button type="button" class="view-switch__btn" data-stats-type="tarea">Tareas</button>
+                <button type="button" class="view-switch__btn" data-stats-type="incidencia">Incidencias</button>
+              </div>
+            </div>
+
+            <div class="toolbar__right">
+              <span class="results-counter" id="statsScopeCounter">0 registros analizados</span>
+              <button type="button" id="btnExportStatsCsv" class="btn btn--emerald-ghost btn--sm" title="Descargar resumen estadístico en CSV (Excel)">
+                ↓ Exportar CSV
+              </button>
+            </div>
+          </div>
+
+          <!-- 6 KPIs ejecutivos -->
+          <div class="stats-kpi-grid" id="statsKpisGrid" aria-label="Indicadores ejecutivos"></div>
+
+          <!-- Gráfica principal de líneas: Evolución por fases (movida desde Resumen) -->
+          <article class="panel-card chart-card">
+            <header class="panel-card__header">
+              <div>
+                <h2 class="panel-card__title">Evolución por fases</h2>
+                <p class="panel-card__subtitle">
+                  Seguimiento diario de tareas e incidencias en Pendiente, En progreso, En revisión y Resuelto.
+                </p>
+              </div>
+              <div class="chart-controls">
+                <div class="view-switch" role="group" aria-label="Filtrar serie por tipo" id="chartTypeSwitch">
+                  <button type="button" class="view-switch__btn is-active" data-chart-type="all">Todos</button>
+                  <button type="button" class="view-switch__btn" data-chart-type="tarea">Tareas</button>
+                  <button type="button" class="view-switch__btn" data-chart-type="incidencia">Incidencias</button>
+                </div>
+                <div class="view-switch" role="group" aria-label="Rango temporal" id="chartRangeSwitch">
+                  <button type="button" class="view-switch__btn" data-chart-range="7">7D</button>
+                  <button type="button" class="view-switch__btn is-active" data-chart-range="14">14D</button>
+                  <button type="button" class="view-switch__btn" data-chart-range="30">30D</button>
+                </div>
+              </div>
+            </header>
+
+            <div class="chart-legend" id="chartPhaseLegend" role="group" aria-label="Alternar líneas por fase">
+              <button type="button" class="legend-toggle is-active" data-chart-phase="pendiente">
+                <span class="status-dot status-dot--pendiente"></span>
+                <span>Pendiente</span>
+                <strong id="legendCount-pendiente">0</strong>
+              </button>
+              <button type="button" class="legend-toggle is-active" data-chart-phase="en_progreso">
+                <span class="status-dot status-dot--en_progreso"></span>
+                <span>En progreso</span>
+                <strong id="legendCount-en_progreso">0</strong>
+              </button>
+              <button type="button" class="legend-toggle is-active" data-chart-phase="en_revision">
+                <span class="status-dot status-dot--en_revision"></span>
+                <span>En revisión</span>
+                <strong id="legendCount-en_revision">0</strong>
+              </button>
+              <button type="button" class="legend-toggle is-active" data-chart-phase="resuelto">
+                <span class="status-dot status-dot--resuelto"></span>
+                <span>Resuelto</span>
+                <strong id="legendCount-resuelto">0</strong>
+              </button>
+            </div>
+
+            <div class="chart-stage" id="phaseLineChartWrap">
+              <div class="chart-tooltip" id="chartTooltip" hidden></div>
+            </div>
+          </article>
+
+          <!-- Fila 2: Donut de Estados/Tipo + Barras de Prioridad y Salud de Plazos -->
+          <div class="analytics-grid stats-grid-2">
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Distribución por estado y tipo</h2>
+                  <p class="panel-card__subtitle">Proporción por fase actual y equilibrio entre tareas e incidencias.</p>
+                </div>
+              </header>
+              <div class="panel-card__body stats-card-body" id="statsStatusDonut"></div>
+            </article>
+
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Prioridad y salud de vencimientos</h2>
+                  <p class="panel-card__subtitle">Abiertas frente a resueltas por prioridad y estado de fechas límite.</p>
+                </div>
+              </header>
+              <div class="panel-card__body stats-card-body" id="statsPriorityAndDue"></div>
+            </article>
+          </div>
+
+          <!-- Fila 3: Carga apilada por Miembro + Actividad por Sección orgánica -->
+          <div class="analytics-grid stats-grid-2">
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Carga por miembro del equipo</h2>
+                  <p class="panel-card__subtitle">Barras apiladas por fase (haz clic en cualquier persona para abrir su ficha).</p>
+                </div>
+                <button type="button" class="btn btn--ghost btn--sm" data-jump-section="equipo">Ver equipo →</button>
+              </header>
+              <div class="panel-card__body stats-card-body" id="statsMemberBars"></div>
+            </article>
+
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Actividad por sección orgánica</h2>
+                  <p class="panel-card__subtitle">Comparativa de volumen abierto y resuelto por unidad del servicio.</p>
+                </div>
+              </header>
+              <div class="panel-card__body stats-card-body" id="statsSectionBars"></div>
+            </article>
+          </div>
+
+          <!-- Fila 4: Top Entidades delegantes + Subtareas y Notas Post-it -->
+          <div class="analytics-grid stats-grid-2">
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Top entidades delegantes</h2>
+                  <p class="panel-card__subtitle">Administraciones con mayor volumen de tareas (clic para filtrar en tablero).</p>
+                </div>
+                <button type="button" class="btn btn--ghost btn--sm" data-jump-section="entidades">Ver entidades →</button>
+              </header>
+              <div class="panel-card__body stats-card-body" id="statsTopEntities"></div>
+            </article>
+
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Subtareas y Notas Post-it</h2>
+                  <p class="panel-card__subtitle">Avance global de subtareas y distribución de notas por color y etiqueta.</p>
+                </div>
+                <button type="button" class="btn btn--ghost btn--sm" data-jump-section="notas">Ver notas →</button>
+              </header>
+              <div class="panel-card__body stats-card-body" id="statsSubtasksAndNotes"></div>
+            </article>
+          </div>
         </section>
 
         <!-- ================================================================

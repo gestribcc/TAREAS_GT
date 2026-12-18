@@ -129,6 +129,12 @@ const SECTION_META = Object.freeze({
     subtitle: 'Visualiza las tareas asignadas a cada miembro en su fecha fin, reprograma arrastrando o crea nuevas entregas.',
     ctaLabel: 'Nueva tarea',
   },
+  estadisticas: {
+    eyebrow: 'EXPLORAR · ANALÍTICA DEL SERVICIO',
+    title: 'Estadísticas y gráficos',
+    subtitle: 'Evolución por fases, estado de plazos, distribución por prioridad, carga del equipo, secciones, entidades y notas.',
+    ctaLabel: 'Nuevo registro',
+  },
   equipo: {
     eyebrow: 'ORGANIZACIÓN · CARGA INDIVIDUAL',
     title: 'Fichas del equipo',
@@ -197,6 +203,8 @@ const state = {
     en_revision: true,
     resuelto: true,
   },
+  statsSectionFilter: 'all',
+  statsTypeFilter: 'all',
   filters: {
     query: '',
     type: 'all',
@@ -280,6 +288,7 @@ const dom = {
   sectionBoard: $('sectionBoard'),
   sectionNotas: $('sectionNotas'),
   sectionCalendario: $('sectionCalendario'),
+  sectionEstadisticas: $('sectionEstadisticas'),
   sectionEquipo: $('sectionEquipo'),
   sectionColaboradores: $('sectionColaboradores'),
   sectionEntidades: $('sectionEntidades'),
@@ -531,6 +540,19 @@ const dom = {
   btnExportCalendarIcs: $('btnExportCalendarIcs'),
   calendarKpisStrip: $('calendarKpisStrip'),
   calendarBoardContainer: $('calendarBoardContainer'),
+
+  // Sección Estadísticas
+  statsSectionFilter: $('statsSectionFilter'),
+  statsTypeSwitch: $('statsTypeSwitch'),
+  statsScopeCounter: $('statsScopeCounter'),
+  btnExportStatsCsv: $('btnExportStatsCsv'),
+  statsKpisGrid: $('statsKpisGrid'),
+  statsStatusDonut: $('statsStatusDonut'),
+  statsPriorityAndDue: $('statsPriorityAndDue'),
+  statsMemberBars: $('statsMemberBars'),
+  statsSectionBars: $('statsSectionBars'),
+  statsTopEntities: $('statsTopEntities'),
+  statsSubtasksAndNotes: $('statsSubtasksAndNotes'),
 
   // Modal Ficha Detallada Miembro
   memberDetailBackdrop: $('memberDetailBackdrop'),
@@ -932,6 +954,7 @@ function setActiveSection(sectionKey) {
   dom.sectionBoard.hidden = !isBoardSection;
   if (dom.sectionNotas) dom.sectionNotas.hidden = sectionKey !== 'notas';
   if (dom.sectionCalendario) dom.sectionCalendario.hidden = sectionKey !== 'calendario';
+  if (dom.sectionEstadisticas) dom.sectionEstadisticas.hidden = sectionKey !== 'estadisticas';
   dom.sectionEquipo.hidden = sectionKey !== 'equipo';
   dom.sectionColaboradores.hidden = sectionKey !== 'colaboradores';
   dom.sectionEntidades.hidden = sectionKey !== 'entidades';
@@ -1814,11 +1837,12 @@ function formatFullDateEs(isoDate) {
   return `${day}/${month}/${year}`;
 }
 
-function computePhaseSeries(days, typeFilter) {
+function computePhaseSeries(days, typeFilter, sourceItems = null) {
   const dates = buildDateRange(days);
   const today = dates[dates.length - 1];
+  const base = Array.isArray(sourceItems) ? sourceItems : state.items;
   const filteredItems =
-    typeFilter === 'all' ? state.items : state.items.filter((i) => i.type === typeFilter);
+    typeFilter === 'all' ? base : base.filter((i) => i.type === typeFilter);
 
   const daily = dates.map((dateStr) => {
     const counts = { pendiente: 0, en_progreso: 0, en_revision: 0, resuelto: 0 };
@@ -1866,8 +1890,10 @@ function buildSmoothLinePath(points) {
   return d;
 }
 
-function renderPhaseLineChart() {
-  const { dates, daily } = computePhaseSeries(state.chartRange, state.chartType);
+function renderPhaseLineChart(sourceItems = null) {
+  if (!dom.phaseLineChartWrap) return;
+  const scoped = Array.isArray(sourceItems) ? sourceItems : getStatsBaseItemsBySection();
+  const { dates, daily } = computePhaseSeries(state.chartRange, state.chartType, scoped);
   const phaseKeys = Object.keys(STATUS_CONFIG);
 
   // Actualizar contadores actuales en la leyenda
@@ -2278,10 +2304,7 @@ function renderResumenSection() {
   renderResumenCalendarWidget();
   renderResumenNotesWidget();
 
-  // 2. Gráfica de líneas
-  renderPhaseLineChart();
-
-  // 3. Distribución por fase
+  // 2. Distribución por fase
   dom.dashPhaseBars.innerHTML = Object.entries(STATUS_CONFIG)
     .map(([statusKey, meta]) => {
       const count = state.items.filter((i) => i.status === statusKey).length;
@@ -3788,6 +3811,602 @@ function renderCalendarSection() {
 }
 
 /* ==========================================================================
+   SECCIÓN ESTADÍSTICAS (Analítica completa con gráficos SVG interactivos)
+   ========================================================================== */
+
+function getAssigneeSectionUnit(assigneeName) {
+  const clean = String(assigneeName || '').trim().toLowerCase();
+  if (!clean) return 'Sin asignar';
+  const profiles = getCombinedProfiles();
+  const match = profiles.find((p) => String(p.name || '').trim().toLowerCase() === clean);
+  return match?.sectionUnit || 'Sin sección';
+}
+
+function getStatsBaseItemsBySection() {
+  if (state.statsSectionFilter === 'all') return state.items;
+  return state.items.filter((item) => getAssigneeSectionUnit(item.assignee) === state.statsSectionFilter);
+}
+
+function getStatsScopedItems() {
+  const bySection = getStatsBaseItemsBySection();
+  if (state.statsTypeFilter === 'all') return bySection;
+  return bySection.filter((item) => item.type === state.statsTypeFilter);
+}
+
+function buildSvgRingMarkup(segments, { size = 168, radius = 62, strokeWidth = 18, centerMain = '0%', centerSub = 'Resuelto' } = {}) {
+  const cx = size / 2;
+  const cy = size / 2;
+  const circ = 2 * Math.PI * radius;
+  const total = segments.reduce((acc, s) => acc + s.value, 0);
+
+  let offset = 0;
+  const arcsHtml =
+    total === 0
+      ? `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="var(--tint-medium)" stroke-width="${strokeWidth}" />`
+      : segments
+          .filter((s) => s.value > 0)
+          .map((seg) => {
+            const len = (seg.value / total) * circ;
+            const dash = `${Math.max(0, len - 1.5).toFixed(2)} ${circ.toFixed(2)}`;
+            const arc = `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="${seg.color}" stroke-width="${strokeWidth}" stroke-dasharray="${dash}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" stroke-linecap="butt"><title>${escapeHtml(seg.label)}: ${seg.value} (${Math.round((seg.value / total) * 100)}%)</title></circle>`;
+            offset += len;
+            return arc;
+          })
+          .join('');
+
+  return `
+    <svg class="stats-donut-svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="${escapeHtml(centerSub)}: ${escapeHtml(centerMain)}">
+      <circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="var(--tint-subtle)" stroke-width="${strokeWidth}" />
+      ${arcsHtml}
+      <text x="${cx}" y="${cy - 4}" text-anchor="middle" class="stats-donut-svg__val">${escapeHtml(centerMain)}</text>
+      <text x="${cx}" y="${cy + 15}" text-anchor="middle" class="stats-donut-svg__sub">${escapeHtml(centerSub)}</text>
+    </svg>
+  `;
+}
+
+function buildPriorityGroupedBarSvg(items) {
+  const prioOrder = ['critica', 'alta', 'media', 'baja'];
+  const prioColors = {
+    critica: 'var(--prio-critica-dot)',
+    alta: 'var(--prio-alta-dot)',
+    media: 'var(--prio-media-dot)',
+    baja: 'var(--prio-baja-dot)',
+  };
+
+  const rows = prioOrder.map((key) => ({
+    key,
+    label: PRIORITY_CONFIG[key].label,
+    color: prioColors[key],
+    open: items.filter((i) => i.priority === key && i.status !== 'resuelto').length,
+    resolved: items.filter((i) => i.priority === key && i.status === 'resuelto').length,
+  }));
+
+  const maxVal = Math.max(4, ...rows.map((r) => Math.max(r.open, r.resolved)));
+  const W = 420;
+  const H = 164;
+  const padTop = 20;
+  const padBottom = 30;
+  const padLeft = 28;
+  const padRight = 14;
+  const plotH = H - padTop - padBottom;
+  const plotW = W - padLeft - padRight;
+  const groupW = plotW / rows.length;
+  const barW = 24;
+  const gap = 8;
+
+  const gridLines = [0, 0.5, 1]
+    .map((ratio) => {
+      const y = padTop + plotH * (1 - ratio);
+      const val = Math.round(maxVal * ratio);
+      return `
+        <line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${W - padRight}" y2="${y.toFixed(1)}" stroke="var(--chart-grid)" stroke-dasharray="3 3" />
+        <text x="${padLeft - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" class="stats-svg-axis">${val}</text>
+      `;
+    })
+    .join('');
+
+  const barsHtml = rows
+    .map((r, idx) => {
+      const cx = padLeft + groupW * idx + groupW / 2;
+      const xOpen = cx - barW - gap / 2;
+      const xRes = cx + gap / 2;
+      const hOpen = (r.open / maxVal) * plotH;
+      const hRes = (r.resolved / maxVal) * plotH;
+      const yOpen = padTop + plotH - hOpen;
+      const yRes = padTop + plotH - hRes;
+      return `
+        <g>
+          <rect x="${xOpen.toFixed(1)}" y="${yOpen.toFixed(1)}" width="${barW}" height="${Math.max(2, hOpen).toFixed(1)}" rx="5" fill="${r.color}">
+            <title>${escapeHtml(r.label)} · Abiertas: ${r.open}</title>
+          </rect>
+          <text x="${(xOpen + barW / 2).toFixed(1)}" y="${(yOpen - 5).toFixed(1)}" text-anchor="middle" class="stats-svg-val">${r.open}</text>
+
+          <rect x="${xRes.toFixed(1)}" y="${yRes.toFixed(1)}" width="${barW}" height="${Math.max(2, hRes).toFixed(1)}" rx="5" fill="var(--status-resuelto)" opacity="0.65">
+            <title>${escapeHtml(r.label)} · Resueltas: ${r.resolved}</title>
+          </rect>
+          <text x="${(xRes + barW / 2).toFixed(1)}" y="${(yRes - 5).toFixed(1)}" text-anchor="middle" class="stats-svg-val stats-svg-val--muted">${r.resolved}</text>
+
+          <text x="${cx.toFixed(1)}" y="${H - 9}" text-anchor="middle" class="stats-svg-label">${escapeHtml(r.label)}</text>
+        </g>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="stats-bar-svg-wrap">
+      <div class="stats-mini-legend">
+        <span><i class="stats-mini-swatch" style="background:var(--prio-alta-dot)"></i>Abiertas (color por prioridad)</span>
+        <span><i class="stats-mini-swatch" style="background:var(--status-resuelto);opacity:0.75"></i>Resueltas</span>
+      </div>
+      <svg class="stats-bar-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de barras por prioridad">
+        ${gridLines}
+        ${barsHtml}
+      </svg>
+    </div>
+  `;
+}
+
+function handleExportStatsCsv() {
+  const items = getStatsScopedItems();
+  const headers = ['Código', 'Tipo', 'Título', 'Responsable', 'Sección', 'Estado', 'Prioridad', 'Fecha fin', 'Entidad', 'Subtareas'];
+  const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = items.map((item) => {
+    const sub = getSubtaskSummary(item);
+    return [
+      item.code,
+      TYPE_CONFIG[item.type]?.label || item.type,
+      item.title,
+      item.assignee || '',
+      getAssigneeSectionUnit(item.assignee),
+      STATUS_CONFIG[item.status]?.label || item.status,
+      PRIORITY_CONFIG[item.priority]?.label || item.priority,
+      item.dueDate || '',
+      item.entityCode ? `${item.entityCode} - ${item.entityName || ''}` : '',
+      `${sub.done}/${sub.total}`,
+    ]
+      .map(csvEscape)
+      .join(';');
+  });
+
+  const csvContent = `\uFEFF${headers.map(csvEscape).join(';')}\r\n${rows.join('\r\n')}`;
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `estadisticas-tareas-gt-${getTodayIso()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast(`CSV exportado (${items.length} ${items.length === 1 ? 'registro' : 'registros'})`);
+}
+
+function renderEstadisticasSection() {
+  if (!dom.sectionEstadisticas) return;
+
+  const sectionItems = getStatsBaseItemsBySection();
+  const items = getStatsScopedItems();
+  const total = items.length;
+  const tasksCount = items.filter((i) => i.type === 'tarea').length;
+  const bugsCount = items.filter((i) => i.type === 'incidencia').length;
+  const pendingCount = items.filter((i) => i.status === 'pendiente').length;
+  const inProgressCount = items.filter((i) => i.status === 'en_progreso').length;
+  const inReviewCount = items.filter((i) => i.status === 'en_revision').length;
+  const resolvedCount = items.filter((i) => i.status === 'resuelto').length;
+  const openCount = total - resolvedCount;
+  const resPct = total > 0 ? Math.round((resolvedCount / total) * 100) : 0;
+
+  const todayIso = getTodayIso();
+  const todayDate = parseLocalIsoDate(todayIso);
+  const plus7Iso = formatLocalIsoDate(new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate() + 7));
+
+  const datedItems = items.filter((i) => /^\d{4}-\d{2}-\d{2}$/.test(String(i.dueDate || '')));
+  const overdueItems = items.filter((i) => isOverdue(i));
+  const dueTodayOpen = items.filter((i) => i.status !== 'resuelto' && i.dueDate === todayIso);
+  const dueSoonOpen = items.filter(
+    (i) => i.status !== 'resuelto' && i.dueDate > todayIso && i.dueDate <= plus7Iso
+  );
+  const onTrackOpen = items.filter((i) => i.status !== 'resuelto' && i.dueDate > plus7Iso);
+  const noDateOpen = items.filter((i) => i.status !== 'resuelto' && !/^\d{4}-\d{2}-\d{2}$/.test(String(i.dueDate || '')));
+
+  const onTimePct =
+    datedItems.length > 0
+      ? Math.round(((datedItems.length - overdueItems.length) / datedItems.length) * 100)
+      : 100;
+
+  const distinctEntities = new Set(items.map((i) => i.entityCode).filter(Boolean)).size;
+  const activeNotes = state.notes.filter((n) => !n.archived);
+  const pinnedNotes = activeNotes.filter((n) => n.pinned).length;
+  const archivedNotes = state.notes.length - activeNotes.length;
+
+  let subTotal = 0;
+  let subDone = 0;
+  for (const item of items) {
+    const s = getSubtaskSummary(item);
+    subTotal += s.total;
+    subDone += s.done;
+  }
+  const subPct = subTotal > 0 ? Math.round((subDone / subTotal) * 100) : 0;
+
+  if (dom.statsScopeCounter) {
+    const scopeText = state.statsSectionFilter === 'all' ? 'todo el servicio' : state.statsSectionFilter;
+    dom.statsScopeCounter.textContent = `${total} ${total === 1 ? 'registro analizado' : 'registros analizados'} · ${scopeText}`;
+  }
+
+  // 1. 6 KPIs ejecutivos
+  if (dom.statsKpisGrid) {
+    dom.statsKpisGrid.innerHTML = `
+      <article class="stats-kpi-card">
+        <span class="stats-kpi-card__label">Total registros</span>
+        <strong class="stats-kpi-card__val">${total}</strong>
+        <span class="stats-kpi-card__meta">${tasksCount} tareas · ${bugsCount} incidencias</span>
+      </article>
+      <article class="stats-kpi-card">
+        <span class="stats-kpi-card__label">Tasa de resolución</span>
+        <strong class="stats-kpi-card__val stats-kpi-card__val--emerald">${resPct}%</strong>
+        <span class="stats-kpi-card__meta">${resolvedCount} resueltas · ${openCount} abiertas</span>
+      </article>
+      <article class="stats-kpi-card">
+        <span class="stats-kpi-card__label">Cumplimiento de plazo</span>
+        <strong class="stats-kpi-card__val${overdueItems.length > 0 ? ' stats-kpi-card__val--danger' : ' stats-kpi-card__val--emerald'}">${onTimePct}%</strong>
+        <span class="stats-kpi-card__meta">${overdueItems.length} ${overdueItems.length === 1 ? 'vencida' : 'vencidas'} · ${dueTodayOpen.length} hoy</span>
+      </article>
+      <article class="stats-kpi-card">
+        <span class="stats-kpi-card__label">Trabajo en curso (WIP)</span>
+        <strong class="stats-kpi-card__val">${inProgressCount + inReviewCount}</strong>
+        <span class="stats-kpi-card__meta">${inProgressCount} en progreso · ${inReviewCount} en revisión</span>
+      </article>
+      <article class="stats-kpi-card">
+        <span class="stats-kpi-card__label">Entidades activas</span>
+        <strong class="stats-kpi-card__val">${distinctEntities}</strong>
+        <span class="stats-kpi-card__meta">de ${state.entities.length} en catálogo</span>
+      </article>
+      <article class="stats-kpi-card">
+        <span class="stats-kpi-card__label">Notas Post-it</span>
+        <strong class="stats-kpi-card__val">${activeNotes.length}</strong>
+        <span class="stats-kpi-card__meta">${pinnedNotes} fijadas · ${archivedNotes} archivadas</span>
+      </article>
+    `;
+  }
+
+  // 2. Evolución por fases (gráfica SVG de líneas)
+  renderPhaseLineChart(sectionItems);
+
+  // 3. Donut por estado + comparativa Tareas vs Incidencias
+  if (dom.statsStatusDonut) {
+    const statusSegments = [
+      { key: 'pendiente', label: 'Pendiente', value: pendingCount, color: 'var(--status-pendiente)' },
+      { key: 'en_progreso', label: 'En progreso', value: inProgressCount, color: 'var(--status-en_progreso)' },
+      { key: 'en_revision', label: 'En revisión', value: inReviewCount, color: 'var(--status-en_revision)' },
+      { key: 'resuelto', label: 'Resuelto', value: resolvedCount, color: 'var(--status-resuelto)' },
+    ];
+    const taskPct = total > 0 ? Math.round((tasksCount / total) * 100) : 0;
+    const bugPct = total > 0 ? 100 - taskPct : 0;
+
+    dom.statsStatusDonut.innerHTML = `
+      <div class="stats-donut-layout">
+        ${buildSvgRingMarkup(statusSegments, { centerMain: `${resPct}%`, centerSub: 'Resueltas' })}
+        <div class="stats-donut-legend">
+          ${statusSegments
+            .map((seg) => {
+              const p = total > 0 ? Math.round((seg.value / total) * 100) : 0;
+              return `
+                <div class="stats-legend-row">
+                  <span class="stats-legend-row__left">
+                    <span class="status-dot status-dot--${seg.key}"></span>
+                    <span>${escapeHtml(seg.label)}</span>
+                  </span>
+                  <span class="stats-legend-row__right">
+                    <strong>${seg.value}</strong>
+                    <span class="stats-pct-tag">${p}%</span>
+                  </span>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+
+      <div class="stats-type-split">
+        <div class="stats-type-split__head">
+          <span>Tareas: <strong>${tasksCount}</strong> (${taskPct}%)</span>
+          <span>Incidencias: <strong>${bugsCount}</strong> (${bugPct}%)</span>
+        </div>
+        <div class="stats-stacked-track">
+          <div class="stats-stacked-seg" style="width:${taskPct}%;background:var(--emerald);" title="Tareas: ${tasksCount}"></div>
+          <div class="stats-stacked-seg" style="width:${bugPct}%;background:var(--danger);" title="Incidencias: ${bugsCount}"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 4. Prioridad (barras verticales agrupadas SVG) + Salud de vencimientos
+  if (dom.statsPriorityAndDue) {
+    const dueBuckets = [
+      { label: 'Vencidas', count: overdueItems.length, color: 'var(--danger)' },
+      { label: 'Hoy', count: dueTodayOpen.length, color: 'var(--status-en_revision)' },
+      { label: 'Próx. 7 días', count: dueSoonOpen.length, color: 'var(--status-en_progreso)' },
+      { label: 'En plazo', count: onTrackOpen.length, color: 'var(--status-resuelto)' },
+      { label: 'Sin fecha', count: noDateOpen.length, color: 'var(--status-pendiente)' },
+    ];
+    const openTotal = Math.max(1, openCount);
+    const dueTrackHtml = dueBuckets
+      .filter((b) => b.count > 0)
+      .map(
+        (b) =>
+          `<div class="stats-stacked-seg" style="width:${((b.count / openTotal) * 100).toFixed(1)}%;background:${b.color};" title="${b.label}: ${b.count}"></div>`
+      )
+      .join('');
+
+    dom.statsPriorityAndDue.innerHTML = `
+      ${buildPriorityGroupedBarSvg(items)}
+      <div class="stats-due-health">
+        <div class="stats-due-health__title">Salud de vencimientos (registros abiertos: ${openCount})</div>
+        <div class="stats-stacked-track">${dueTrackHtml || '<div class="stats-stacked-seg" style="width:100%;background:var(--tint-medium)"></div>'}</div>
+        <div class="stats-due-pills">
+          ${dueBuckets
+            .map(
+              (b) => `
+                <span class="stats-due-chip">
+                  <i class="stats-mini-swatch" style="background:${b.color}"></i>
+                  <span>${b.label}</span>
+                  <strong>${b.count}</strong>
+                </span>
+              `
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // 5. Carga apilada por miembro del equipo
+  if (dom.statsMemberBars) {
+    const byMember = new Map();
+    for (const item of items) {
+      const name = String(item.assignee || '').trim() || 'Sin asignar';
+      if (!byMember.has(name)) {
+        byMember.set(name, { name, pendiente: 0, en_progreso: 0, en_revision: 0, resuelto: 0, overdue: 0, total: 0 });
+      }
+      const row = byMember.get(name);
+      row[item.status] = (row[item.status] || 0) + 1;
+      row.total += 1;
+      if (isOverdue(item)) row.overdue += 1;
+    }
+    const sortedMembers = [...byMember.values()].sort((a, b) => b.total - a.total).slice(0, 10);
+    const maxMemberTotal = Math.max(1, ...sortedMembers.map((m) => m.total));
+
+    if (sortedMembers.length === 0) {
+      dom.statsMemberBars.innerHTML = '<div class="column-empty">No hay registros asignados en este filtro.</div>';
+    } else {
+      dom.statsMemberBars.innerHTML = `
+        <div class="stats-horiz-list">
+          ${sortedMembers
+            .map((m) => {
+              const barWidth = Math.round((m.total / maxMemberTotal) * 100);
+              const pctDone = Math.round((m.resuelto / m.total) * 100);
+              const pPend = (m.pendiente / m.total) * 100;
+              const pProg = (m.en_progreso / m.total) * 100;
+              const pRev = (m.en_revision / m.total) * 100;
+              const pRes = (m.resuelto / m.total) * 100;
+              const canOpen = m.name !== 'Sin asignar';
+              return `
+                <div class="stats-horiz-row">
+                  <div class="stats-horiz-row__head">
+                    ${
+                      canOpen
+                        ? `<button type="button" class="stats-row-link" data-open-member="${escapeHtml(m.name)}">${escapeHtml(m.name)}</button>`
+                        : `<span class="stats-row-link stats-row-link--static">${escapeHtml(m.name)}</span>`
+                    }
+                    <span class="stats-horiz-row__meta">
+                      ${m.overdue > 0 ? `<span class="cal-overdue-mini">${m.overdue} venc.</span>` : ''}
+                      <strong>${m.total}</strong>
+                      <span class="stats-pct-tag">${pctDone}% res.</span>
+                    </span>
+                  </div>
+                  <div class="stats-horiz-track">
+                    <div class="stats-horiz-bar-shell" style="width:${barWidth}%">
+                      <div class="stats-stacked-seg" style="width:${pPend}%;background:var(--status-pendiente)" title="Pendiente: ${m.pendiente}"></div>
+                      <div class="stats-stacked-seg" style="width:${pProg}%;background:var(--status-en_progreso)" title="En progreso: ${m.en_progreso}"></div>
+                      <div class="stats-stacked-seg" style="width:${pRev}%;background:var(--status-en_revision)" title="En revisión: ${m.en_revision}"></div>
+                      <div class="stats-stacked-seg" style="width:${pRes}%;background:var(--status-resuelto)" title="Resuelto: ${m.resuelto}"></div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+    }
+  }
+
+  // 6. Actividad por sección orgánica
+  if (dom.statsSectionBars) {
+    const secMap = new Map();
+    for (const sec of ORG_SECTION_ORDER) {
+      secMap.set(sec, { name: sec, open: 0, resolved: 0, total: 0 });
+    }
+    for (const item of items) {
+      const sec = getAssigneeSectionUnit(item.assignee);
+      if (!secMap.has(sec)) secMap.set(sec, { name: sec, open: 0, resolved: 0, total: 0 });
+      const entry = secMap.get(sec);
+      entry.total += 1;
+      if (item.status === 'resuelto') entry.resolved += 1;
+      else entry.open += 1;
+    }
+    const sections = [...secMap.values()].filter((s) => s.total > 0).sort((a, b) => b.total - a.total);
+    const maxSec = Math.max(1, ...sections.map((s) => s.total));
+
+    if (sections.length === 0) {
+      dom.statsSectionBars.innerHTML = '<div class="column-empty">Sin datos por sección en este filtro.</div>';
+    } else {
+      dom.statsSectionBars.innerHTML = `
+        <div class="stats-horiz-list">
+          ${sections
+            .map((s) => {
+              const barW = Math.round((s.total / maxSec) * 100);
+              const openPct = (s.open / s.total) * 100;
+              const resP = (s.resolved / s.total) * 100;
+              return `
+                <div class="stats-horiz-row">
+                  <div class="stats-horiz-row__head">
+                    <span class="stats-row-link stats-row-link--static">${escapeHtml(s.name)}</span>
+                    <span class="stats-horiz-row__meta">
+                      <span>${s.open} abiertas · ${s.resolved} resueltas</span>
+                      <strong>${s.total}</strong>
+                    </span>
+                  </div>
+                  <div class="stats-horiz-track">
+                    <div class="stats-horiz-bar-shell" style="width:${barW}%">
+                      <div class="stats-stacked-seg" style="width:${openPct}%;background:var(--status-en_progreso)" title="Abiertas: ${s.open}"></div>
+                      <div class="stats-stacked-seg" style="width:${resP}%;background:var(--status-resuelto)" title="Resueltas: ${s.resolved}"></div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+    }
+  }
+
+  // 7. Top Entidades delegantes
+  if (dom.statsTopEntities) {
+    const entMap = new Map();
+    for (const item of items) {
+      if (!item.entityCode) continue;
+      if (!entMap.has(item.entityCode)) {
+        entMap.set(item.entityCode, {
+          code: item.entityCode,
+          name: item.entityName || getEntityByCode(item.entityCode)?.name || item.entityCode,
+          open: 0,
+          resolved: 0,
+          total: 0,
+        });
+      }
+      const row = entMap.get(item.entityCode);
+      row.total += 1;
+      if (item.status === 'resuelto') row.resolved += 1;
+      else row.open += 1;
+    }
+    const topEntities = [...entMap.values()].sort((a, b) => b.total - a.total).slice(0, 8);
+    const maxEnt = Math.max(1, ...topEntities.map((e) => e.total));
+
+    if (topEntities.length === 0) {
+      dom.statsTopEntities.innerHTML =
+        '<div class="column-empty">Aún no hay tareas vinculadas a entidades delegantes en este filtro.</div>';
+    } else {
+      dom.statsTopEntities.innerHTML = `
+        <div class="stats-horiz-list">
+          ${topEntities
+            .map((e) => {
+              const barW = Math.round((e.total / maxEnt) * 100);
+              const openP = (e.open / e.total) * 100;
+              const resP = (e.resolved / e.total) * 100;
+              return `
+                <div class="stats-horiz-row">
+                  <div class="stats-horiz-row__head">
+                    <button type="button" class="stats-row-link" data-stats-entity-code="${escapeHtml(e.code)}" title="Ver tareas de ${escapeHtml(e.name)} en el tablero">
+                      <span class="code-chip">${escapeHtml(e.code)}</span> ${escapeHtml(e.name)}
+                    </button>
+                    <span class="stats-horiz-row__meta">
+                      <span>${e.open} ab. · ${e.resolved} res.</span>
+                      <strong>${e.total}</strong>
+                    </span>
+                  </div>
+                  <div class="stats-horiz-track">
+                    <div class="stats-horiz-bar-shell" style="width:${barW}%">
+                      <div class="stats-stacked-seg" style="width:${openP}%;background:var(--prio-alta-dot)" title="Abiertas: ${e.open}"></div>
+                      <div class="stats-stacked-seg" style="width:${resP}%;background:var(--status-resuelto)" title="Resueltas: ${e.resolved}"></div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `;
+    }
+  }
+
+  // 8. Subtareas (anillo SVG) y Notas Post-it por color y etiqueta
+  if (dom.statsSubtasksAndNotes) {
+    const subSegments = [
+      { label: 'Completadas', value: subDone, color: 'var(--status-resuelto)' },
+      { label: 'Pendientes', value: Math.max(0, subTotal - subDone), color: 'var(--status-pendiente)' },
+    ];
+
+    const noteColorHex = {
+      amarillo: '#eab308',
+      menta: '#10b981',
+      cielo: '#38bdf8',
+      rosa: '#f472b6',
+      lavanda: '#a78bfa',
+      melocoton: '#fb923c',
+    };
+    const colorCounts = NOTE_COLORS.map((c) => ({
+      color: c,
+      label: NOTE_COLOR_META[c]?.label || c,
+      hex: noteColorHex[c] || '#eab308',
+      count: activeNotes.filter((n) => n.color === c).length,
+    }));
+    const maxColorCount = Math.max(1, ...colorCounts.map((c) => c.count));
+
+    const catCounts = Object.entries(NOTE_CATEGORY_META).map(([k, meta]) => ({
+      key: k,
+      label: meta.label,
+      count: activeNotes.filter((n) => n.category === k).length,
+    }));
+
+    dom.statsSubtasksAndNotes.innerHTML = `
+      <div class="stats-sub-notes-layout">
+        <div class="stats-sub-ring-box">
+          ${buildSvgRingMarkup(subSegments, { size: 132, radius: 48, strokeWidth: 14, centerMain: `${subPct}%`, centerSub: `${subDone}/${subTotal}` })}
+          <span class="stats-sub-ring-label">Avance de subtareas</span>
+        </div>
+
+        <div class="stats-notes-breakdown">
+          <div class="stats-due-health__title">Notas Post-it activas por color (${activeNotes.length})</div>
+          <div class="stats-color-bars">
+            ${colorCounts
+              .map(
+                (c) => `
+                  <div class="stats-color-bar-row">
+                    <span class="stats-color-bar-row__label">
+                      <i class="stats-mini-swatch" style="background:${c.hex}"></i>
+                      ${escapeHtml(c.label)}
+                    </span>
+                    <div class="stats-horiz-track stats-horiz-track--sm">
+                      <div class="stats-horiz-bar-shell" style="width:${c.count > 0 ? Math.max(8, Math.round((c.count / maxColorCount) * 100)) : 0}%;background:${c.hex}"></div>
+                    </div>
+                    <strong class="stats-color-bar-row__val">${c.count}</strong>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+
+          <div class="stats-due-pills" style="margin-top:8px">
+            ${catCounts
+              .map(
+                (cat) => `
+                  <span class="stats-due-chip">
+                    <span>${escapeHtml(cat.label)}</span>
+                    <strong>${cat.count}</strong>
+                  </span>
+                `
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+}
+
+/* ==========================================================================
    SECCIÓN CONFIGURACIÓN
    ========================================================================== */
 
@@ -3832,6 +4451,8 @@ function renderAll() {
     renderNotesSection();
   } else if (state.section === 'calendario') {
     renderCalendarSection();
+  } else if (state.section === 'estadisticas') {
+    renderEstadisticasSection();
   } else if (state.section === 'equipo') {
     renderTeamSheets();
   } else if (state.section === 'colaboradores') {
@@ -4112,6 +4733,7 @@ async function buildStandaloneHtmlBundle() {
     'sectionBoard',
     'sectionNotas',
     'sectionCalendario',
+    'sectionEstadisticas',
     'sectionEquipo',
     'sectionColaboradores',
     'sectionEntidades',
@@ -4147,6 +4769,13 @@ async function buildStandaloneHtmlBundle() {
     'dashCalWeekStrip',
     'dashCalUpcomingList',
     'dashNotesPreview',
+    'statsKpisGrid',
+    'statsStatusDonut',
+    'statsPriorityAndDue',
+    'statsMemberBars',
+    'statsSectionBars',
+    'statsTopEntities',
+    'statsSubtasksAndNotes',
     'orgHierarchyBanner',
     'modalAttachmentsList',
     'docPreviewBody',
@@ -5422,6 +6051,59 @@ function bindEvents() {
       renderPhaseLineChart();
     });
   });
+
+  // ========================================================================
+  // Eventos Sección Estadísticas
+  // ========================================================================
+  if (dom.statsSectionFilter) {
+    dom.statsSectionFilter.addEventListener('change', () => {
+      state.statsSectionFilter = dom.statsSectionFilter.value || 'all';
+      renderEstadisticasSection();
+    });
+  }
+  if (dom.statsTypeSwitch) {
+    dom.statsTypeSwitch.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-stats-type]');
+      if (!btn) return;
+      state.statsTypeFilter = btn.dataset.statsType || 'all';
+      dom.statsTypeSwitch.querySelectorAll('[data-stats-type]').forEach((b) => {
+        b.classList.toggle('is-active', b === btn);
+      });
+      // Sincronizar también el selector de tipo de la gráfica de líneas
+      state.chartType = state.statsTypeFilter;
+      if (dom.chartTypeSwitch) {
+        dom.chartTypeSwitch.querySelectorAll('[data-chart-type]').forEach((b) => {
+          b.classList.toggle('is-active', b.dataset.chartType === state.chartType);
+        });
+      }
+      renderEstadisticasSection();
+    });
+  }
+  if (dom.btnExportStatsCsv) {
+    dom.btnExportStatsCsv.addEventListener('click', handleExportStatsCsv);
+  }
+  if (dom.statsMemberBars) {
+    dom.statsMemberBars.addEventListener('click', (e) => {
+      const openMember = e.target.closest('[data-open-member]');
+      if (!openMember) return;
+      openMemberDetailModal(openMember.dataset.openMember);
+    });
+  }
+  if (dom.statsTopEntities) {
+    dom.statsTopEntities.addEventListener('click', (e) => {
+      const entBtn = e.target.closest('[data-stats-entity-code]');
+      if (!entBtn) return;
+      const code = entBtn.dataset.statsEntityCode;
+      state.filters = { query: '', type: 'all', assignee: 'all', entity: code, priority: 'all', status: 'all' };
+      dom.searchInput.value = '';
+      dom.filterType.value = 'all';
+      dom.filterAssignee.value = 'all';
+      dom.filterPriority.value = 'all';
+      syncEntityFilterSelect();
+      if (dom.filterEntity) dom.filterEntity.value = code;
+      setActiveSection('tablero');
+    });
+  }
 
   dom.sectionResumen.addEventListener('click', (event) => {
     const prioBtn = event.target.closest('[data-filter-priority]');

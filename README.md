@@ -16,14 +16,19 @@ Aplicación web estática (*zero-build*, HTML5 + CSS Vanilla + ES Modules) con *
   - **3 formatos de calendario (`Mes`, `L–V` y `Día`)**: vista mensual completa, **semana laborable de Lunes a Viernes (`L–V`)** en 5 columnas con tarjetas detalladas y selector de estado directo, y **vista diaria (`Día`)** con franja semanal navegable y selector rápido de fecha.
   - **Interactivo y sincronizado con Supabase**: muestra cada tarea en su fecha fin (`due_date`), permite **reprogramar arrastrando** una tarea a otro día (incluidas tareas sin fecha fin) guardando el cambio directamente en `public.items` en Supabase, añadir nuevas tareas desde cualquier día (`+`) y exportar a **`.ics`** (Outlook / Google Calendar).
 
+- **Nueva pantalla lateral `Estadísticas` (Analítica completa con gráficos SVG)**:
+  - **Filtros globales y exportación**: filtra toda la analítica por **Sección orgánica** y por tipo (**Todos / Tareas / Incidencias**) con descarga directa en **CSV (Excel)**.
+  - **6 KPIs ejecutivos**: Total de registros, Tasa de resolución, Cumplimiento de plazo, Trabajo en curso (WIP), Entidades activas y Notas Post-it.
+  - **Gráficos SVG interactivos**: **Evolución por fases** (`7D` / `14D` / `30D`, movida desde Resumen), **Donut de estado** y proporción Tareas vs. Incidencias, **barras verticales agrupadas por prioridad** + **salud de vencimientos**, **carga apilada por miembro** (clic para abrir ficha), **actividad por sección orgánica**, **Top entidades delegantes** (clic para filtrar el tablero) y **anillo de subtareas + desglose de Post-its** por color y etiqueta.
+
 ## Estructura del proyecto
 
 ```text
 TAREAS_GT/
-├── index.html                  # Shell principal con sidebar (Resumen, Tablero, Tareas, Incidencias, Notas, Calendario, Equipo, Colaboradores, Entidades, Configuración)
-├── styles.css                  # Sistema de diseño multi-tema por variables CSS + estilos Post-it y Calendario
+├── index.html                  # Shell principal con sidebar (Resumen, Tablero, Tareas, Incidencias, Notas, Calendario, Estadísticas, Equipo, Colaboradores, Entidades, Configuración)
+├── styles.css                  # Sistema de diseño multi-tema por variables CSS + estilos Post-it, Calendario y Estadísticas
 ├── storage.js                  # Capa de persistencia asíncrona en Supabase (items, profiles, entities, notes, settings y Storage attachments)
-├── app.js                      # Controlador UI (dashboard analítico, Kanban/Lista, Post-its, Calendario, fichas, subtareas y visor de adjuntos)
+├── app.js                      # Controlador UI (Resumen, Estadísticas con SVG, Kanban/Lista, Post-its, Calendario, fichas, subtareas y adjuntos)
 ├── supabase_notes.sql          # Script SQL para crear la tabla `public.notes`, sus permisos GRANT y políticas RLS en Supabase
 ├── supabase_calendar_index.sql # Índice opcional en `public.items (assignee, due_date)` para acelerar consultas del calendario
 └── README.md                   # Documentación del proyecto
@@ -39,9 +44,9 @@ Para almacenar las notas Post-it en tu base de datos de Supabase:
 
 ## Funcionalidades heredadas y consolidadas
 
-- **Panel inicial `Resumen`**: 4 KPIs en tiempo real, gráfica SVG interactiva por fases (`7D` / `14D` / `30D`), desglose operativo y accesos rápidos.
+- **Panel inicial `Resumen`**: 4 KPIs en tiempo real, tarjetas destacadas de **Agenda y vencimientos** (franja L–V y próximas fechas) y **Notas Post-it** recientes, desglose por fase y prioridad, atención prioritaria y accesos rápidos.
 - **Tablero híbrido Kanban / Lista**: arrastrar y soltar entre fases, filtros combinados (texto, tipo, asignado, entidad, prioridad, estado) y atajos de teclado (`N` para crear, `/` para buscar, `Esc` para cerrar).
 - **Subtareas y documentación adjunta**: gestión de subtareas y carga/visor integrado de adjuntos (`PDF`, texto, imágenes y formatos Office) en Supabase Storage.
-- **Organigrama y Fichas individuales**: estructura orgánica completa del Servicio de Gestión Tributaria, Inspección y Catastro, fichas ampliadas con vista Lista/Kanban y directorio de colaboradores.
+- **Organigrama y Fichas individuales**: estructura orgánica completa del Servicio de Gestión Tributaria, Inspección y Catastro, fichas ampliadas con vista Lista/Kanban/Calendario y directorio de colaboradores.
 - **Catálogo de 316 Entidades delegantes**: precarga automática, buscador instantáneo, CRUD completo y vinculación directa desde tareas y notas.
 - **Respaldo y portabilidad (esquema v10)**: exportación/importación JSON (incluyendo notas Post-it) y generación de copia HTML autocontenida desde **Configuración**.
