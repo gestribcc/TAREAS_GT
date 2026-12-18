@@ -1,8 +1,7 @@
 -- ============================================================================
 -- TAREAS_GT v2.0 — Migración completa y reparación de permisos para `public.notes`
--- Ejecuta este script completo en el SQL Editor de tu panel de Supabase.
--- Elimina cualquier política previa/conflictiva en `public.notes`, concede
--- permisos al rol `authenticated` y crea una única política RLS permisiva.
+-- Ejecuta este script completo en el SQL Editor del proyecto Supabase
+-- (wdqvbpviqfumhrrnziyb) pulsando "Run".
 -- ============================================================================
 
 create table if not exists public.notes (
@@ -24,12 +23,11 @@ create table if not exists public.notes (
 create index if not exists idx_notes_pinned_position
   on public.notes (pinned desc, position asc, updated_at desc);
 
--- Asegurar permisos de esquema y tabla
+-- Conceder permisos de esquema y tabla (estándar Supabase; RLS controla el acceso)
 grant usage on schema public to anon, authenticated, service_role;
-grant select, insert, update, delete on table public.notes to authenticated;
-grant all on table public.notes to service_role;
+grant all on table public.notes to anon, authenticated, service_role;
 
--- Activar RLS y eliminar TODAS las políticas previas (incluidas posibles políticas RESTRICTIVE)
+-- Activar RLS y eliminar TODAS las políticas previas en `public.notes`
 alter table public.notes enable row level security;
 alter table public.notes no force row level security;
 
@@ -46,7 +44,7 @@ begin
   end loop;
 end $$;
 
--- Crear política permisiva completa para cualquier usuario autenticado
+-- Permitir gestión completa a cualquier usuario autenticado
 create policy "Authenticated users can manage notes"
   on public.notes
   as permissive
@@ -58,8 +56,9 @@ create policy "Authenticated users can manage notes"
 -- Recargar caché de esquema de PostgREST
 notify pgrst, 'reload schema';
 
--- Comprobación final: devuelve las políticas activas en `notes`
-select tablename, policyname, permissive, roles, cmd, qual, with_check
-from pg_policies
-where schemaname = 'public' and tablename in ('items', 'notes')
-order by tablename, policyname;
+-- Verificación inmediata de permisos GRANT aplicados sobre `public.notes`
+select grantee, privilege_type
+from information_schema.role_table_grants
+where table_schema = 'public' and table_name = 'notes'
+  and grantee in ('anon', 'authenticated', 'service_role')
+order by grantee, privilege_type;

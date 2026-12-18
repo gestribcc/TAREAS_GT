@@ -3376,23 +3376,29 @@ function renderAll() {
 
 async function loadInitialData() {
   try {
-    const [items, profiles, entities, notes, settings] = await Promise.all([
+    const [items, profiles, entities, settings] = await Promise.all([
       storage.getAll(),
       storage.getTeamProfiles(),
       storage.getEntities(),
-      storage.getNotes(),
       storage.getSettings(),
     ]);
     state.items = items;
     state.profiles = profiles;
     state.entities = entities;
-    state.notes = notes;
     state.settings = settings;
     state.view = settings.defaultView || 'kanban';
     updateViewSwitchButtons();
     applySettingsToUi();
     syncAssigneeSelects();
     syncEntityFilterSelect();
+
+    try {
+      state.notes = await storage.getNotes();
+    } catch (notesErr) {
+      state.notes = [];
+      showToast(`Error cargando notas: ${notesErr.message}`, { variant: 'error' });
+    }
+
     renderAll();
   } catch (error) {
     showToast(`Error cargando datos: ${error.message}`, { variant: 'error' });
