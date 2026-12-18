@@ -241,11 +241,7 @@
             </svg>
           </button>
           <div>
-            <p class="page-header__eyebrow" id="pageEyebrow">ESPACIO OPERATIVO · PANEL DE CONTROL</p>
             <h1 class="page-header__title" id="pageTitle">Resumen del equipo</h1>
-            <p class="page-header__subtitle" id="pageSubtitle">
-              Indicadores agregados en tiempo real, evolución de tareas e incidencias por fase y accesos rápidos.
-            </p>
           </div>
         </div>
 
@@ -282,16 +278,16 @@
 
       <main class="main" id="mainContent">
         <!-- ================================================================
-             SECCIÓN RESUMEN (Panel de estadísticas agregadas y gráfica de líneas)
+             SECCIÓN RESUMEN (Panel de estadísticas agregadas y accesos)
              ================================================================ -->
         <section id="sectionResumen" class="section-stack" aria-label="Panel de estadísticas y evolución">
-          <!-- KPIs agregados -->
+          <!-- KPIs agregados (compactos e interactivos) -->
           <div class="metrics metrics--4" aria-label="Estadísticas agregadas">
-            <article class="metric-card">
+            <article class="metric-card metric-card--interactive" data-kpi-action="resumen:all" role="button" tabindex="0" title="Abrir tablero con todos los registros">
               <div class="metric-card__head">
                 <span class="metric-card__label">Total de registros</span>
                 <span class="metric-card__icon" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="3" y="3" width="7" height="7" rx="1"></rect>
                     <rect x="14" y="3" width="7" height="7" rx="1"></rect>
                     <rect x="14" y="14" width="7" height="7" rx="1"></rect>
@@ -299,49 +295,57 @@
                   </svg>
                 </span>
               </div>
-              <div class="metric-card__value" id="dashTotal">0</div>
-              <p class="metric-card__meta" id="dashTotalMeta">0 tareas · 0 incidencias</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="dashTotal">0</div>
+                <p class="metric-card__meta" id="dashTotalMeta">0 tareas · 0 incidencias</p>
+              </div>
             </article>
 
-            <article class="metric-card metric-card--critical" id="dashCriticalCard">
+            <article class="metric-card metric-card--critical metric-card--interactive" id="dashCriticalCard" data-kpi-action="resumen:critical" role="button" tabindex="0" title="Ver incidencias críticas abiertas en el tablero">
               <div class="metric-card__head">
                 <span class="metric-card__label">Incidencias críticas abiertas</span>
                 <span class="metric-card__icon metric-card__icon--critical" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
                     <line x1="12" y1="9" x2="12" y2="13"></line>
                     <line x1="12" y1="17" x2="12.01" y2="17"></line>
                   </svg>
                 </span>
               </div>
-              <div class="metric-card__value" id="dashCritical">0</div>
-              <p class="metric-card__meta" id="dashCriticalMeta">0 vencidas en total</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="dashCritical">0</div>
+                <p class="metric-card__meta" id="dashCriticalMeta">0 vencidas en total</p>
+              </div>
             </article>
 
-            <article class="metric-card">
+            <article class="metric-card metric-card--interactive" data-kpi-action="resumen:active" role="button" tabindex="0" title="Ver tareas en progreso o en revisión en el tablero">
               <div class="metric-card__head">
                 <span class="metric-card__label">En progreso / Revisión</span>
                 <span class="metric-card__icon" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="9"></circle>
                     <polyline points="12 7 12 12 15 14"></polyline>
                   </svg>
                 </span>
               </div>
-              <div class="metric-card__value" id="dashActive">0</div>
-              <p class="metric-card__meta" id="dashActiveMeta">0 en curso · 0 en revisión</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="dashActive">0</div>
+                <p class="metric-card__meta" id="dashActiveMeta">0 en curso · 0 en revisión</p>
+              </div>
             </article>
 
-            <article class="metric-card">
+            <article class="metric-card metric-card--interactive" data-kpi-action="resumen:resolved" role="button" tabindex="0" title="Ver registros resueltos en el tablero">
               <div class="metric-card__head">
                 <span class="metric-card__label">Tasa de resolución</span>
                 <span class="metric-card__percent" id="dashResolutionPct">0%</span>
               </div>
-              <div class="metric-card__value" id="dashCompleted">0</div>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="dashCompleted">0</div>
+                <p class="metric-card__meta" id="dashSubtasksMeta">0/0 subtareas</p>
+              </div>
               <div class="progress-bar" role="progressbar" aria-label="Porcentaje resuelto" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="dashProgressBar">
                 <div class="progress-bar__fill" id="dashProgressFill" style="width: 0%"></div>
               </div>
-              <p class="metric-card__meta" id="dashSubtasksMeta">0/0 subtareas completadas</p>
             </article>
           </div>
 
@@ -463,43 +467,49 @@
              SECCIÓN TABLERO (Tablero general / Tareas / Incidencias)
              ================================================================ -->
         <div id="sectionBoard" class="section-stack" hidden>
-          <!-- Métricas superiores en tiempo real -->
+          <!-- Métricas superiores en tiempo real (compactas e interactivas) -->
           <section class="metrics" aria-label="Resumen de métricas en tiempo real">
-            <article class="metric-card" id="metricTotalCard">
+            <article class="metric-card metric-card--interactive" id="metricTotalCard" data-kpi-action="board:all" role="button" tabindex="0" title="Mostrar todos los registros (limpiar filtros)">
               <div class="metric-card__head">
                 <span class="metric-card__label" id="metricTotalLabel">Total de registros</span>
                 <span class="metric-card__icon" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="9"></circle>
                     <polyline points="12 7 12 12 15 14"></polyline>
                   </svg>
                 </span>
               </div>
-              <div class="metric-card__value" id="metricTotal">0</div>
-              <p class="metric-card__meta" id="metricTotalMeta">0 tareas · 0 incidencias</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="metricTotal">0</div>
+                <p class="metric-card__meta" id="metricTotalMeta">0 tareas · 0 incidencias</p>
+              </div>
             </article>
 
-            <article class="metric-card metric-card--critical" id="metricCriticalCard">
+            <article class="metric-card metric-card--critical metric-card--interactive" id="metricCriticalCard" data-kpi-action="board:critical" role="button" tabindex="0" title="Filtrar por incidencias críticas">
               <div class="metric-card__head">
                 <span class="metric-card__label">Incidencias críticas abiertas</span>
                 <span class="metric-card__icon metric-card__icon--critical" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
                     <line x1="12" y1="9" x2="12" y2="13"></line>
                     <line x1="12" y1="17" x2="12.01" y2="17"></line>
                   </svg>
                 </span>
               </div>
-              <div class="metric-card__value" id="metricCritical">0</div>
-              <p class="metric-card__meta" id="metricCriticalMeta">Sin alertas críticas activas</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="metricCritical">0</div>
+                <p class="metric-card__meta" id="metricCriticalMeta">Sin alertas críticas activas</p>
+              </div>
             </article>
 
-            <article class="metric-card metric-card--completed" id="metricCompletedCard">
+            <article class="metric-card metric-card--completed metric-card--interactive" id="metricCompletedCard" data-kpi-action="board:resolved" role="button" tabindex="0" title="Filtrar por registros completados / resueltos">
               <div class="metric-card__head">
                 <span class="metric-card__label">Completadas</span>
                 <span class="metric-card__percent" id="metricCompletedPct">0%</span>
               </div>
-              <div class="metric-card__value" id="metricCompleted">0</div>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="metricCompleted">0</div>
+              </div>
               <div class="progress-bar" role="progressbar" aria-label="Porcentaje completado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="metricProgressBar">
                 <div class="progress-bar__fill" id="metricProgressFill" style="width: 0%"></div>
               </div>
@@ -783,33 +793,41 @@
              ================================================================ -->
         <section id="sectionColaboradores" class="section-stack" aria-label="Directorio de colaboradores" hidden>
           <div class="metrics metrics--4" id="collabMetrics">
-            <article class="metric-card">
+            <article class="metric-card metric-card--interactive" data-kpi-action="collab:all" role="button" tabindex="0" title="Mostrar todas las personas">
               <div class="metric-card__head">
                 <span class="metric-card__label">Personas totales</span>
               </div>
-              <div class="metric-card__value" id="collabTotal">0</div>
-              <p class="metric-card__meta">Perfiles activos en el espacio</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="collabTotal">0</div>
+                <p class="metric-card__meta">Perfiles activos</p>
+              </div>
             </article>
-            <article class="metric-card">
+            <article class="metric-card metric-card--interactive" data-kpi-action="collab:equipo" role="button" tabindex="0" title="Filtrar solo equipo interno">
               <div class="metric-card__head">
                 <span class="metric-card__label">Equipo interno</span>
               </div>
-              <div class="metric-card__value" id="collabInternal">0</div>
-              <p class="metric-card__meta">Núcleo técnico y producto</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="collabInternal">0</div>
+                <p class="metric-card__meta">Personal interno</p>
+              </div>
             </article>
-            <article class="metric-card">
+            <article class="metric-card metric-card--interactive" data-kpi-action="collab:colaborador" role="button" tabindex="0" title="Filtrar solo colaboradores externos">
               <div class="metric-card__head">
                 <span class="metric-card__label">Colaboradores externos</span>
               </div>
-              <div class="metric-card__value" id="collabExternal">0</div>
-              <p class="metric-card__meta">Consultores y diseño externo</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="collabExternal">0</div>
+                <p class="metric-card__meta">Externos</p>
+              </div>
             </article>
-            <article class="metric-card">
+            <article class="metric-card metric-card--interactive" data-kpi-action="collab:active" role="button" tabindex="0" title="Ver miembros con tareas abiertas en Equipo">
               <div class="metric-card__head">
                 <span class="metric-card__label">Carga activa media</span>
               </div>
-              <div class="metric-card__value" id="collabAvgLoad">0</div>
-              <p class="metric-card__meta">Registros abiertos por persona</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="collabAvgLoad">0</div>
+                <p class="metric-card__meta">Abiertas / persona</p>
+              </div>
             </article>
           </div>
 
@@ -868,34 +886,42 @@
              SECCIÓN ENTIDADES (Ayuntamientos y Administraciones delegantes)
              ================================================================ -->
         <section id="sectionEntidades" class="section-stack" aria-label="Directorio de entidades y administraciones" hidden>
-          <div class="metrics metrics--4">
-            <article class="metric-card">
+          <div class="metrics metrics--4" id="entityMetrics">
+            <article class="metric-card metric-card--interactive" data-kpi-action="ent:all" role="button" tabindex="0" title="Mostrar todas las entidades">
               <div class="metric-card__head">
                 <span class="metric-card__label">Entidades totales</span>
               </div>
-              <div class="metric-card__value" id="entTotal">0</div>
-              <p class="metric-card__meta">Catálogo de administraciones delegantes</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="entTotal">0</div>
+                <p class="metric-card__meta">Catálogo completo</p>
+              </div>
             </article>
-            <article class="metric-card">
+            <article class="metric-card metric-card--interactive" data-kpi-action="ent:municipal" role="button" tabindex="0" title="Filtrar ayuntamientos y E.L.M.">
               <div class="metric-card__head">
                 <span class="metric-card__label">Ayuntamientos y E.L.M.</span>
               </div>
-              <div class="metric-card__value" id="entMunicipal">0</div>
-              <p class="metric-card__meta" id="entMunicipalMeta">Entidades locales y municipios</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="entMunicipal">0</div>
+                <p class="metric-card__meta" id="entMunicipalMeta">Municipios y E.L.M.</p>
+              </div>
             </article>
-            <article class="metric-card">
+            <article class="metric-card metric-card--interactive" data-kpi-action="ent:other_adm" role="button" tabindex="0" title="Filtrar mancomunidades, regantes y organismos">
               <div class="metric-card__head">
                 <span class="metric-card__label">Otras administraciones</span>
               </div>
-              <div class="metric-card__value" id="entOtherAdm">0</div>
-              <p class="metric-card__meta" id="entOtherAdmMeta">Mancomunidades, regantes y organismos</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="entOtherAdm">0</div>
+                <p class="metric-card__meta" id="entOtherAdmMeta">Mancom., reg. y org.</p>
+              </div>
             </article>
-            <article class="metric-card metric-card--completed">
+            <article class="metric-card metric-card--completed metric-card--interactive" data-kpi-action="ent:with_tasks" role="button" tabindex="0" title="Filtrar entidades con tareas vinculadas">
               <div class="metric-card__head">
                 <span class="metric-card__label">Con tareas vinculadas</span>
               </div>
-              <div class="metric-card__value" id="entWithTasks">0</div>
-              <p class="metric-card__meta" id="entWithTasksMeta">Entidades con expedientes o incidencias</p>
+              <div class="metric-card__body">
+                <div class="metric-card__value" id="entWithTasks">0</div>
+                <p class="metric-card__meta" id="entWithTasksMeta">Con expedientes</p>
+              </div>
             </article>
           </div>
 

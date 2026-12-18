@@ -344,12 +344,14 @@ const dom = {
   listTableBody: $('listTableBody'),
 
   // Métricas
+  metricTotalCard: $('metricTotalCard'),
   metricTotalLabel: $('metricTotalLabel'),
   metricTotal: $('metricTotal'),
   metricTotalMeta: $('metricTotalMeta'),
   metricCriticalCard: $('metricCriticalCard'),
   metricCritical: $('metricCritical'),
   metricCriticalMeta: $('metricCriticalMeta'),
+  metricCompletedCard: $('metricCompletedCard'),
   metricCompleted: $('metricCompleted'),
   metricCompletedPct: $('metricCompletedPct'),
   metricProgressBar: $('metricProgressBar'),
@@ -975,10 +977,10 @@ function setActiveSection(sectionKey) {
 
   // Actualizar cabecera contextual
   const meta = SECTION_META[sectionKey];
-  dom.pageEyebrow.textContent = meta.eyebrow;
-  dom.pageTitle.textContent = meta.title;
-  dom.pageSubtitle.textContent = meta.subtitle;
-  dom.btnNewItemLabel.textContent = meta.ctaLabel;
+  if (dom.pageEyebrow) dom.pageEyebrow.textContent = meta.eyebrow;
+  if (dom.pageTitle) dom.pageTitle.textContent = meta.title;
+  if (dom.pageSubtitle) dom.pageSubtitle.textContent = meta.subtitle;
+  if (dom.btnNewItemLabel) dom.btnNewItemLabel.textContent = meta.ctaLabel;
 
   // Mostrar/ocultar secciones
   dom.sectionResumen.hidden = sectionKey !== 'resumen';
@@ -1197,6 +1199,16 @@ function renderMetrics() {
   dom.metricCompletedPct.textContent = `${pct}%`;
   dom.metricProgressFill.style.width = `${pct}%`;
   dom.metricProgressBar.setAttribute('aria-valuenow', String(pct));
+
+  // Resaltar tarjeta KPI según filtro activo en el tablero
+  const isCriticalFilter =
+    state.filters.priority === 'critica' &&
+    (state.section !== 'tablero' || state.filters.type === 'incidencia');
+  const isResolvedFilter = state.filters.status === 'resuelto';
+  const isAllFilter = !hasActiveBoardFilters();
+  if (dom.metricTotalCard) dom.metricTotalCard.classList.toggle('is-active-filter', isAllFilter);
+  if (dom.metricCriticalCard) dom.metricCriticalCard.classList.toggle('is-active-filter', isCriticalFilter);
+  if (dom.metricCompletedCard) dom.metricCompletedCard.classList.toggle('is-active-filter', isResolvedFilter);
 }
 
 function syncAssigneeSelects(selectedInModal = null) {
@@ -1755,6 +1767,15 @@ function renderCollaboratorsSection() {
   dom.collabInternal.textContent = String(internalCount);
   dom.collabExternal.textContent = String(externalCount);
   dom.collabAvgLoad.textContent = String(avgLoad);
+
+  document.querySelectorAll('#collabMetrics [data-kpi-action]').forEach((card) => {
+    const act = card.dataset.kpiAction;
+    const isAct =
+      (act === 'collab:all' && state.collabFilter === 'all') ||
+      (act === 'collab:equipo' && state.collabFilter === 'equipo') ||
+      (act === 'collab:colaborador' && state.collabFilter === 'colaborador');
+    card.classList.toggle('is-active-filter', isAct);
+  });
 
   const collabQuery = normalizeSearchText(state.collabSearch);
   const collabSection = state.collabFilterSection;
@@ -2482,16 +2503,30 @@ function renderEntitiesSection() {
 
   dom.entTotal.textContent = String(totalCount);
   dom.entMunicipal.textContent = String(muniCount);
-  dom.entMunicipalMeta.textContent = `${muniCount - elmCount} ayuntamientos · ${elmCount} E.L.M.`;
+  dom.entMunicipalMeta.textContent = `${muniCount - elmCount} ayunt. · ${elmCount} E.L.M.`;
   dom.entOtherAdm.textContent = String(mancCount + regCount + orgCount);
-  dom.entOtherAdmMeta.textContent = `${mancCount} mancomunidades · ${regCount} regantes · ${orgCount} org.`;
+  dom.entOtherAdmMeta.textContent = `${mancCount} manc. · ${regCount} reg. · ${orgCount} org.`;
   dom.entWithTasks.textContent = String(withTasksCount);
-  dom.entWithTasksMeta.textContent = `${totalLinkedItems} ${totalLinkedItems === 1 ? 'registro vinculado' : 'registros vinculados'} en total`;
+  dom.entWithTasksMeta.textContent = `${totalLinkedItems} ${totalLinkedItems === 1 ? 'vínculo' : 'vínculos'}`;
+
+  document.querySelectorAll('#entityMetrics [data-kpi-action]').forEach((card) => {
+    const act = card.dataset.kpiAction;
+    const isAct =
+      (act === 'ent:all' && state.entityFilter === 'all') ||
+      (act === 'ent:municipal' && ['municipal', 'ayuntamiento', 'elm'].includes(state.entityFilter)) ||
+      (act === 'ent:other_adm' && ['other_adm', 'mancomunidad', 'regantes', 'organismo'].includes(state.entityFilter)) ||
+      (act === 'ent:with_tasks' && state.entityFilter === 'with_tasks');
+    card.classList.toggle('is-active-filter', isAct);
+  });
 
   const q = normalizeSearchText(state.entitySearch);
   const filtered = all.filter((ent) => {
     if (state.entityFilter === 'with_tasks') {
       if ((statsMap.get(ent.code)?.total || 0) === 0) return false;
+    } else if (state.entityFilter === 'municipal') {
+      if (ent.category !== 'ayuntamiento' && ent.category !== 'elm') return false;
+    } else if (state.entityFilter === 'other_adm') {
+      if (!['mancomunidad', 'regantes', 'organismo'].includes(ent.category)) return false;
     } else if (state.entityFilter !== 'all' && ent.category !== state.entityFilter) {
       return false;
     }
@@ -3805,28 +3840,29 @@ function renderCalendarSection() {
 
   if (dom.calendarKpisStrip) {
     const whoLabel = selectedMember === 'all' ? 'Todo el equipo' : selectedMember;
+    const f = state.calendarStatusFilter;
     dom.calendarKpisStrip.innerHTML = `
-      <div class="cal-kpi">
+      <div class="cal-kpi cal-kpi--interactive${f === 'all' ? ' is-active-filter' : ''}" data-cal-kpi-filter="all" role="button" tabindex="0" title="Mostrar todas las tareas del calendario">
         <span class="cal-kpi__label">Mostrando</span>
         <strong class="cal-kpi__val">${escapeHtml(whoLabel)}</strong>
       </div>
-      <div class="cal-kpi">
+      <div class="cal-kpi cal-kpi--interactive${f === 'all' ? ' is-active-filter' : ''}" data-cal-kpi-filter="all" role="button" tabindex="0" title="Ver todas las tareas con fecha fin">
         <span class="cal-kpi__label">Con fecha fin</span>
         <strong class="cal-kpi__val">${datedTotal}</strong>
       </div>
-      <div class="cal-kpi">
+      <div class="cal-kpi cal-kpi--interactive${f === 'open' ? ' is-active-filter' : ''}" data-cal-kpi-filter="open" role="button" tabindex="0" title="Filtrar solo tareas abiertas">
         <span class="cal-kpi__label">Abiertas</span>
         <strong class="cal-kpi__val">${openCount}</strong>
       </div>
-      <div class="cal-kpi">
+      <div class="cal-kpi cal-kpi--interactive${f === 'overdue' ? ' is-active-filter' : ''}" data-cal-kpi-filter="overdue" role="button" tabindex="0" title="Filtrar solo tareas vencidas">
         <span class="cal-kpi__label">Vencidas</span>
         <strong class="cal-kpi__val${overdueCount > 0 ? ' cal-kpi__val--danger' : ''}">${overdueCount}</strong>
       </div>
-      <div class="cal-kpi">
+      <div class="cal-kpi cal-kpi--interactive${f === 'resuelto' ? ' is-active-filter' : ''}" data-cal-kpi-filter="resuelto" role="button" tabindex="0" title="Filtrar solo tareas resueltas">
         <span class="cal-kpi__label">Resueltas</span>
         <strong class="cal-kpi__val cal-kpi__val--emerald">${resolvedCount}</strong>
       </div>
-      <div class="cal-kpi">
+      <div class="cal-kpi cal-kpi--interactive" data-cal-kpi-filter="undated" role="button" tabindex="0" title="Ir al bloque de tareas sin fecha fin">
         <span class="cal-kpi__label">Sin fecha</span>
         <strong class="cal-kpi__val">${undatedCount}</strong>
       </div>
@@ -4068,35 +4104,35 @@ function renderEstadisticasSection() {
     dom.statsScopeCounter.textContent = `${total} ${total === 1 ? 'registro analizado' : 'registros analizados'} · ${scopeText}`;
   }
 
-  // 1. 6 KPIs ejecutivos
+  // 1. 6 KPIs ejecutivos (compactos e interactivos)
   if (dom.statsKpisGrid) {
     dom.statsKpisGrid.innerHTML = `
-      <article class="stats-kpi-card">
+      <article class="stats-kpi-card stats-kpi-card--interactive" data-kpi-action="stats:all" role="button" tabindex="0" title="Abrir tablero con estos registros">
         <span class="stats-kpi-card__label">Total registros</span>
         <strong class="stats-kpi-card__val">${total}</strong>
         <span class="stats-kpi-card__meta">${tasksCount} tareas · ${bugsCount} incidencias</span>
       </article>
-      <article class="stats-kpi-card">
+      <article class="stats-kpi-card stats-kpi-card--interactive" data-kpi-action="stats:resolved" role="button" tabindex="0" title="Ver registros resueltos en el tablero">
         <span class="stats-kpi-card__label">Tasa de resolución</span>
         <strong class="stats-kpi-card__val stats-kpi-card__val--emerald">${resPct}%</strong>
         <span class="stats-kpi-card__meta">${resolvedCount} resueltas · ${openCount} abiertas</span>
       </article>
-      <article class="stats-kpi-card">
+      <article class="stats-kpi-card stats-kpi-card--interactive" data-kpi-action="stats:due" role="button" tabindex="0" title="Abrir calendario filtrado por vencimientos">
         <span class="stats-kpi-card__label">Cumplimiento de plazo</span>
         <strong class="stats-kpi-card__val${overdueItems.length > 0 ? ' stats-kpi-card__val--danger' : ' stats-kpi-card__val--emerald'}">${onTimePct}%</strong>
         <span class="stats-kpi-card__meta">${overdueItems.length} ${overdueItems.length === 1 ? 'vencida' : 'vencidas'} · ${dueTodayOpen.length} hoy</span>
       </article>
-      <article class="stats-kpi-card">
+      <article class="stats-kpi-card stats-kpi-card--interactive" data-kpi-action="stats:wip" role="button" tabindex="0" title="Ver trabajo en curso en el tablero">
         <span class="stats-kpi-card__label">Trabajo en curso (WIP)</span>
         <strong class="stats-kpi-card__val">${inProgressCount + inReviewCount}</strong>
         <span class="stats-kpi-card__meta">${inProgressCount} en progreso · ${inReviewCount} en revisión</span>
       </article>
-      <article class="stats-kpi-card">
+      <article class="stats-kpi-card stats-kpi-card--interactive" data-kpi-action="stats:entities" role="button" tabindex="0" title="Ver entidades delegantes con tareas">
         <span class="stats-kpi-card__label">Entidades activas</span>
         <strong class="stats-kpi-card__val">${distinctEntities}</strong>
         <span class="stats-kpi-card__meta">de ${state.entities.length} en catálogo</span>
       </article>
-      <article class="stats-kpi-card">
+      <article class="stats-kpi-card stats-kpi-card--interactive" data-kpi-action="stats:notes" role="button" tabindex="0" title="Abrir tablero de Notas Post-it">
         <span class="stats-kpi-card__label">Notas Post-it</span>
         <strong class="stats-kpi-card__val">${activeNotes.length}</strong>
         <span class="stats-kpi-card__meta">${pinnedNotes} fijadas · ${archivedNotes} archivadas</span>
@@ -7760,6 +7796,221 @@ function bindEvents() {
   }
   [dom.pdfReportTargetSelect, dom.pdfReportStatusFilter, dom.pdfReportTypeFilter].filter(Boolean).forEach((el) => {
     el.addEventListener('change', renderPdfReportSummary);
+  });
+
+  // ========================================================================
+  // Paneles KPI interactivos en todas las pantallas
+  // ========================================================================
+  const applyBoardFilterAndNavigate = ({ section = null, type = 'all', priority = 'all', status = 'all', view = null } = {}) => {
+    state.filters = { query: '', type, assignee: 'all', entity: 'all', priority, status };
+    if (dom.searchInput) dom.searchInput.value = '';
+    if (dom.filterType) dom.filterType.value = type;
+    if (dom.filterAssignee) dom.filterAssignee.value = 'all';
+    if (dom.filterEntity) dom.filterEntity.value = 'all';
+    if (dom.filterPriority) dom.filterPriority.value = priority;
+    if (view) {
+      state.view = view;
+      updateViewSwitchButtons();
+    } else if (status !== 'all') {
+      state.view = 'list';
+      updateViewSwitchButtons();
+    }
+    if (section && state.section !== section) {
+      setActiveSection(section);
+    } else {
+      renderAll();
+    }
+  };
+
+  const handleKpiCardAction = (action) => {
+    if (!action) return;
+
+    // 1. Resumen
+    if (action === 'resumen:all') {
+      applyBoardFilterAndNavigate({ section: 'tablero', view: 'kanban' });
+      return;
+    }
+    if (action === 'resumen:critical') {
+      applyBoardFilterAndNavigate({ section: 'tablero', type: 'incidencia', priority: 'critica', view: 'list' });
+      showToast('Filtrado: incidencias críticas');
+      return;
+    }
+    if (action === 'resumen:active') {
+      const hasInProg = state.items.some((i) => i.status === 'en_progreso');
+      const hasInRev = state.items.some((i) => i.status === 'en_revision');
+      const nextStatus = hasInProg ? 'en_progreso' : hasInRev ? 'en_revision' : 'all';
+      applyBoardFilterAndNavigate({
+        section: 'tablero',
+        status: nextStatus,
+        view: nextStatus === 'all' ? 'kanban' : 'list',
+      });
+      if (nextStatus !== 'all') {
+        showToast(`Filtrado: ${STATUS_CONFIG[nextStatus]?.label || nextStatus}`);
+      }
+      return;
+    }
+    if (action === 'resumen:resolved') {
+      applyBoardFilterAndNavigate({ section: 'tablero', status: 'resuelto', view: 'list' });
+      showToast('Filtrado: registros resueltos');
+      return;
+    }
+
+    // 2. Tablero / Tareas / Incidencias
+    if (action === 'board:all') {
+      applyBoardFilterAndNavigate({ type: 'all', priority: 'all', status: 'all' });
+      return;
+    }
+    if (action === 'board:critical') {
+      const isAlreadyCritical =
+        state.filters.priority === 'critica' &&
+        (state.section !== 'tablero' || state.filters.type === 'incidencia');
+      if (isAlreadyCritical) {
+        applyBoardFilterAndNavigate({ type: 'all', priority: 'all', status: 'all' });
+      } else {
+        applyBoardFilterAndNavigate({
+          type: state.section === 'tablero' ? 'incidencia' : 'all',
+          priority: 'critica',
+          status: 'all',
+          view: 'list',
+        });
+      }
+      return;
+    }
+    if (action === 'board:resolved') {
+      const nextStatus = state.filters.status === 'resuelto' ? 'all' : 'resuelto';
+      applyBoardFilterAndNavigate({
+        type: state.filters.type,
+        priority: 'all',
+        status: nextStatus,
+        view: nextStatus === 'resuelto' ? 'list' : state.view,
+      });
+      return;
+    }
+
+    // 3. Colaboradores
+    if (action === 'collab:all' || action === 'collab:equipo' || action === 'collab:colaborador') {
+      const targetFilter = action.split(':')[1];
+      state.collabFilter = targetFilter;
+      document
+        .querySelectorAll('[data-collab-filter]')
+        .forEach((b) => b.classList.toggle('is-active', b.dataset.collabFilter === targetFilter));
+      renderCollaboratorsSection();
+      return;
+    }
+    if (action === 'collab:active') {
+      state.teamFilterMode = 'active';
+      if (dom.teamFilterMode) dom.teamFilterMode.value = 'active';
+      setActiveSection('equipo');
+      showToast('Mostrando miembros con tareas abiertas');
+      return;
+    }
+
+    // 4. Entidades
+    if (action.startsWith('ent:')) {
+      const targetEnt = action.split(':')[1];
+      state.entityFilter = targetEnt;
+      syncEntityFilterPills();
+      renderEntitiesSection();
+      return;
+    }
+
+    // 5. Estadísticas
+    if (action === 'stats:all') {
+      applyBoardFilterAndNavigate({
+        section: 'tablero',
+        type: state.statsTypeFilter || 'all',
+        view: 'kanban',
+      });
+      return;
+    }
+    if (action === 'stats:resolved') {
+      applyBoardFilterAndNavigate({
+        section: 'tablero',
+        type: state.statsTypeFilter || 'all',
+        status: 'resuelto',
+        view: 'list',
+      });
+      return;
+    }
+    if (action === 'stats:due') {
+      const hasOverdue = state.items.some((i) => isOverdue(i));
+      state.calendarStatusFilter = hasOverdue ? 'overdue' : 'open';
+      if (dom.calendarStatusSwitch) {
+        dom.calendarStatusSwitch.querySelectorAll('[data-cal-status]').forEach((b) => {
+          b.classList.toggle('is-active', b.dataset.calStatus === state.calendarStatusFilter);
+        });
+      }
+      setActiveSection('calendario');
+      return;
+    }
+    if (action === 'stats:wip') {
+      const hasInProg = state.items.some((i) => i.status === 'en_progreso');
+      const hasInRev = state.items.some((i) => i.status === 'en_revision');
+      const nextStatus = hasInProg ? 'en_progreso' : hasInRev ? 'en_revision' : 'all';
+      applyBoardFilterAndNavigate({
+        section: 'tablero',
+        type: state.statsTypeFilter || 'all',
+        status: nextStatus,
+        view: nextStatus === 'all' ? 'kanban' : 'list',
+      });
+      return;
+    }
+    if (action === 'stats:entities') {
+      state.entityFilter = 'with_tasks';
+      syncEntityFilterPills();
+      setActiveSection('entidades');
+      return;
+    }
+    if (action === 'stats:notes') {
+      setActiveSection('notas');
+    }
+  };
+
+  const handleCalendarKpiFilter = (filterKey) => {
+    if (!filterKey) return;
+    if (filterKey === 'undated') {
+      const undatedEl = dom.calendarBoardContainer?.querySelector('.cal-undated');
+      if (undatedEl) {
+        undatedEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        showToast('No hay tareas sin fecha fin en este calendario');
+      }
+      return;
+    }
+    state.calendarStatusFilter = filterKey;
+    if (dom.calendarStatusSwitch) {
+      dom.calendarStatusSwitch.querySelectorAll('[data-cal-status]').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.calStatus === filterKey);
+      });
+    }
+    renderCalendarSection();
+  };
+
+  document.addEventListener('click', (e) => {
+    const kpiCard = e.target.closest('[data-kpi-action]');
+    if (kpiCard) {
+      handleKpiCardAction(kpiCard.dataset.kpiAction);
+      return;
+    }
+    const calKpi = e.target.closest('[data-cal-kpi-filter]');
+    if (calKpi) {
+      handleCalendarKpiFilter(calKpi.dataset.calKpiFilter);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const kpiCard = e.target.closest('[data-kpi-action]');
+    if (kpiCard) {
+      e.preventDefault();
+      handleKpiCardAction(kpiCard.dataset.kpiAction);
+      return;
+    }
+    const calKpi = e.target.closest('[data-cal-kpi-filter]');
+    if (calKpi) {
+      e.preventDefault();
+      handleCalendarKpiFilter(calKpi.dataset.calKpiFilter);
+    }
   });
 
   // Atajos de teclado
