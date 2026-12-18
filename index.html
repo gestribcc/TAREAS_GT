@@ -338,6 +338,7 @@
           <div class="quick-actions-bar" role="group" aria-label="Accesos y acciones rápidas">
             <button type="button" class="btn btn--emerald-ghost" id="btnDashNewTask">+ Nueva tarea</button>
             <button type="button" class="btn btn--secondary" id="btnDashNewBug">+ Nueva incidencia</button>
+            <button type="button" class="btn btn--secondary" id="btnDashNewNote">+ Nueva nota</button>
             <button type="button" class="btn btn--secondary" data-jump-section="tablero" id="btnDashOpenBoard">
               Abrir tablero Kanban →
             </button>
@@ -353,6 +354,54 @@
             <button type="button" class="btn btn--ghost" data-jump-section="colaboradores" id="btnDashOpenCollab">
               Colaboradores
             </button>
+          </div>
+
+          <!-- Fila destacada: Agenda semanal (Calendario) + Notas Post-it -->
+          <div class="analytics-grid dash-highlights-grid">
+            <article class="panel-card dash-calendar-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Agenda y vencimientos</h2>
+                  <p class="panel-card__subtitle" id="dashCalendarSubtitle">
+                    Semana laborable (L–V) y próximas fechas fin.
+                  </p>
+                </div>
+                <div class="dash-card-actions">
+                  <button type="button" class="btn btn--secondary btn--xs" id="btnDashCalToday" title="Abrir calendario en la vista de Hoy">
+                    Hoy
+                  </button>
+                  <button type="button" class="btn btn--ghost btn--sm" id="btnDashCalWorkweek">
+                    Ver L–V →
+                  </button>
+                </div>
+              </header>
+              <div class="panel-card__body dash-calendar-body">
+                <div class="dash-cal-strip" id="dashCalWeekStrip" role="navigation" aria-label="Semana laborable actual"></div>
+                <div class="dash-cal-upcoming" id="dashCalUpcomingList"></div>
+              </div>
+            </article>
+
+            <article class="panel-card dash-notes-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Notas Post-it</h2>
+                  <p class="panel-card__subtitle" id="dashNotesSubtitle">
+                    Apuntes fijados y notas recientes en Supabase.
+                  </p>
+                </div>
+                <div class="dash-card-actions">
+                  <button type="button" class="btn btn--emerald-ghost btn--xs" id="btnDashCardNewNote">
+                    + Nota
+                  </button>
+                  <button type="button" class="btn btn--ghost btn--sm" data-jump-section="notas">
+                    Ver todas →
+                  </button>
+                </div>
+              </header>
+              <div class="panel-card__body dash-notes-body">
+                <div class="dash-postit-grid" id="dashNotesPreview"></div>
+              </div>
+            </article>
           </div>
 
           <!-- Gráfica principal de líneas: Evolución por fases -->

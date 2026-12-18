@@ -300,6 +300,15 @@ const dom = {
   dashSubtasksMeta: $('dashSubtasksMeta'),
   btnDashNewTask: $('btnDashNewTask'),
   btnDashNewBug: $('btnDashNewBug'),
+  btnDashNewNote: $('btnDashNewNote'),
+  dashCalendarSubtitle: $('dashCalendarSubtitle'),
+  btnDashCalToday: $('btnDashCalToday'),
+  btnDashCalWorkweek: $('btnDashCalWorkweek'),
+  dashCalWeekStrip: $('dashCalWeekStrip'),
+  dashCalUpcomingList: $('dashCalUpcomingList'),
+  dashNotesSubtitle: $('dashNotesSubtitle'),
+  btnDashCardNewNote: $('btnDashCardNewNote'),
+  dashNotesPreview: $('dashNotesPreview'),
   chartTypeSwitch: $('chartTypeSwitch'),
   chartRangeSwitch: $('chartRangeSwitch'),
   chartPhaseLegend: $('chartPhaseLegend'),
@@ -2082,6 +2091,148 @@ function renderPhaseLineChart() {
   svgEl.addEventListener('mouseleave', hideTooltip);
 }
 
+function formatUpcomingDueBadge(isoDate, todayIso, overdue) {
+  if (overdue) return { label: `Vencida · ${formatShortDateEs(isoDate)}`, cls: 'dash-due-pill--overdue' };
+  if (isoDate === todayIso) return { label: 'Hoy', cls: 'dash-due-pill--today' };
+  const today = parseLocalIsoDate(todayIso);
+  const tomorrowIso = formatLocalIsoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+  if (isoDate === tomorrowIso) return { label: 'Mañana', cls: 'dash-due-pill--soon' };
+  return { label: formatShortDateEs(isoDate), cls: '' };
+}
+
+function renderResumenCalendarWidget() {
+  if (!dom.dashCalWeekStrip || !dom.dashCalUpcomingList) return;
+
+  const todayIso = getTodayIso();
+  const todayDate = parseLocalIsoDate(todayIso);
+  const monday = getMondayOfWeek(todayDate);
+  const myName = resolveLoggedInMemberName();
+  const scopedItems = myName
+    ? state.items.filter((i) => String(i.assignee || '').toLowerCase() === myName.toLowerCase())
+    : state.items;
+
+  const datedOpen = scopedItems.filter(
+    (i) => i.status !== 'resuelto' && /^\d{4}-\d{2}-\d{2}$/.test(String(i.dueDate || ''))
+  );
+  const dueTodayCount = datedOpen.filter((i) => i.dueDate === todayIso).length;
+
+  if (dom.dashCalendarSubtitle) {
+    const scopeLabel = myName ? `Tu semana (L–V) · ${myName}` : 'Semana laborable del equipo (L–V)';
+    dom.dashCalendarSubtitle.textContent =
+      dueTodayCount > 0
+        ? `${scopeLabel} · ${dueTodayCount} ${dueTodayCount === 1 ? 'vence hoy' : 'vencen hoy'}`
+        : `${scopeLabel} · sin vencimientos hoy`;
+  }
+
+  // Franja Lunes–Viernes clicable
+  dom.dashCalWeekStrip.innerHTML = Array.from({ length: 5 }, (_, idx) => {
+    const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + idx);
+    const iso = formatLocalIsoDate(d);
+    const isToday = iso === todayIso;
+    const dayItems = scopedItems.filter((i) => i.dueDate === iso);
+    const openOnDay = dayItems.filter((i) => i.status !== 'resuelto');
+    const hasOverdue = openOnDay.some((i) => isOverdue(i));
+    return `
+      <button
+        type="button"
+        class="dash-cal-day${isToday ? ' is-today' : ''}${hasOverdue ? ' has-overdue' : ''}"
+        data-dash-cal-day="${iso}"
+        title="Abrir ${CALENDAR_WEEKDAYS_FULL_ES[idx]} ${d.getDate()} en Calendario (${dayItems.length} ${dayItems.length === 1 ? 'tarea' : 'tareas'})"
+      >
+        <span class="dash-cal-day__dow">${CALENDAR_WEEKDAYS_ES[idx]}</span>
+        <span class="dash-cal-day__num">${d.getDate()}</span>
+        <span class="dash-cal-day__badge${dayItems.length > 0 ? ' has-items' : ''}${hasOverdue ? ' is-overdue' : ''}">
+          ${dayItems.length}
+        </span>
+      </button>
+    `;
+  }).join('');
+
+  // Próximos vencimientos abiertos (hasta 4)
+  const upcoming = [...datedOpen]
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+    .slice(0, 4);
+
+  if (upcoming.length === 0) {
+    dom.dashCalUpcomingList.innerHTML =
+      '<div class="column-empty" style="padding:16px 12px">Sin próximos vencimientos pendientes en el calendario.</div>';
+    return;
+  }
+
+  dom.dashCalUpcomingList.innerHTML = upcoming
+    .map((item) => {
+      const overdue = isOverdue(item);
+      const dueBadge = formatUpcomingDueBadge(item.dueDate, todayIso, overdue);
+      const assigneePart = !myName && item.assignee ? `<span class="dash-cal-row__assignee">${escapeHtml(item.assignee)}</span>` : '';
+      return `
+        <button type="button" class="dash-cal-row${overdue ? ' is-overdue' : ''}" data-dash-open-item="${escapeHtml(item.id)}" title="Abrir ${escapeHtml(item.code)}">
+          <span class="status-dot status-dot--${escapeHtml(item.status)}"></span>
+          <span class="code-chip">${escapeHtml(item.code)}</span>
+          <span class="dash-cal-row__title">${escapeHtml(item.title)}</span>
+          ${assigneePart}
+          <span class="dash-due-pill ${dueBadge.cls}">${escapeHtml(dueBadge.label)}</span>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function renderResumenNotesWidget() {
+  if (!dom.dashNotesPreview) return;
+
+  const activeNotes = state.notes.filter((n) => !n.archived);
+  const pinnedCount = activeNotes.filter((n) => n.pinned).length;
+
+  if (dom.dashNotesSubtitle) {
+    dom.dashNotesSubtitle.textContent =
+      activeNotes.length > 0
+        ? `${activeNotes.length} ${activeNotes.length === 1 ? 'nota activa' : 'notas activas'} · ${pinnedCount} ${pinnedCount === 1 ? 'fijada' : 'fijadas'}`
+        : 'Crea apuntes rápidos, llamadas o recordatorios en Supabase.';
+  }
+
+  if (activeNotes.length === 0) {
+    dom.dashNotesPreview.innerHTML = `
+      <div class="dash-notes-empty">
+        <p class="dash-notes-empty__text">Aún no tienes notas Post-it activas.</p>
+        <button type="button" class="btn btn--emerald-ghost btn--sm" data-dash-create-note="1">
+          + Crear primer Post-it
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  const featured = activeNotes.slice(0, 4);
+  dom.dashNotesPreview.innerHTML = featured
+    .map((note) => {
+      const catLabel = NOTE_CATEGORY_META[note.category]?.label || 'General';
+      const titleText = note.title || (note.content ? note.content.split('\n')[0].slice(0, 56) : 'Nota sin título');
+      const bodySnippet = note.title ? note.content : note.content.split('\n').slice(1).join(' ');
+      const entityPart = note.entityCode
+        ? `<span class="dash-postit__entity">🏛 ${escapeHtml(note.entityCode)} · ${escapeHtml(note.entityName || note.entityCode)}</span>`
+        : '';
+      return `
+        <button
+          type="button"
+          class="dash-postit"
+          data-note-color="${escapeHtml(note.color || 'amarillo')}"
+          data-dash-open-note="${escapeHtml(note.id)}"
+          title="Haz clic para abrir o editar esta nota"
+        >
+          <span class="dash-postit__head">
+            <span class="dash-postit__cat">${escapeHtml(catLabel)}</span>
+            ${note.pinned ? '<span class="dash-postit__pin" title="Fijada">📌</span>' : ''}
+          </span>
+          <strong class="dash-postit__title">${escapeHtml(titleText)}</strong>
+          ${bodySnippet ? `<span class="dash-postit__text">${escapeHtml(bodySnippet)}</span>` : ''}
+          ${entityPart}
+          <span class="dash-postit__time">${escapeHtml(formatNoteTimestampEs(note.updatedAt || note.createdAt))}</span>
+        </button>
+      `;
+    })
+    .join('');
+}
+
 function renderResumenSection() {
   const total = state.items.length;
   const tasksCount = state.items.filter((i) => i.type === 'tarea').length;
@@ -2122,6 +2273,10 @@ function renderResumenSection() {
   dom.dashProgressFill.style.width = `${pct}%`;
   dom.dashProgressBar.setAttribute('aria-valuenow', String(pct));
   dom.dashSubtasksMeta.textContent = `${subDone}/${subTotal} subtareas completadas`;
+
+  // 1B. Tarjetas destacadas: Agenda (Calendario) y Notas Post-it
+  renderResumenCalendarWidget();
+  renderResumenNotesWidget();
 
   // 2. Gráfica de líneas
   renderPhaseLineChart();
@@ -3989,6 +4144,9 @@ async function buildStandaloneHtmlBundle() {
     'notesGrid',
     'calendarKpisStrip',
     'calendarBoardContainer',
+    'dashCalWeekStrip',
+    'dashCalUpcomingList',
+    'dashNotesPreview',
     'orgHierarchyBanner',
     'modalAttachmentsList',
     'docPreviewBody',
@@ -5187,6 +5345,50 @@ function bindEvents() {
   // Acciones rápidas y controles de la sección Resumen
   dom.btnDashNewTask.addEventListener('click', () => openCreateModal({ defaultType: 'tarea' }));
   dom.btnDashNewBug.addEventListener('click', () => openCreateModal({ defaultType: 'incidencia' }));
+  if (dom.btnDashNewNote) dom.btnDashNewNote.addEventListener('click', () => openCreateNoteModal());
+  if (dom.btnDashCardNewNote) dom.btnDashCardNewNote.addEventListener('click', () => openCreateNoteModal());
+
+  if (dom.btnDashCalToday) {
+    dom.btnDashCalToday.addEventListener('click', () => {
+      state.calendarFocusDate = getTodayIso();
+      state.calendarMode = 'day';
+      setActiveSection('calendario');
+    });
+  }
+  if (dom.btnDashCalWorkweek) {
+    dom.btnDashCalWorkweek.addEventListener('click', () => {
+      state.calendarFocusDate = getTodayIso();
+      state.calendarMode = 'workweek';
+      setActiveSection('calendario');
+    });
+  }
+  if (dom.dashCalWeekStrip) {
+    dom.dashCalWeekStrip.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dash-cal-day]');
+      if (!btn) return;
+      state.calendarFocusDate = btn.dataset.dashCalDay;
+      state.calendarMode = 'day';
+      setActiveSection('calendario');
+    });
+  }
+  if (dom.dashCalUpcomingList) {
+    dom.dashCalUpcomingList.addEventListener('click', (e) => {
+      const row = e.target.closest('[data-dash-open-item]');
+      if (!row) return;
+      openEditModal(row.dataset.dashOpenItem);
+    });
+  }
+  if (dom.dashNotesPreview) {
+    dom.dashNotesPreview.addEventListener('click', (e) => {
+      if (e.target.closest('[data-dash-create-note]')) {
+        openCreateNoteModal();
+        return;
+      }
+      const noteBtn = e.target.closest('[data-dash-open-note]');
+      if (!noteBtn) return;
+      openEditNoteModal(noteBtn.dataset.dashOpenNote);
+    });
+  }
 
   document.querySelectorAll('[data-jump-section]').forEach((btn) => {
     btn.addEventListener('click', () => setActiveSection(btn.dataset.jumpSection));

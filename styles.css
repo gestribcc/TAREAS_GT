@@ -4486,6 +4486,7 @@ code {
 
 /* Paleta Post-it (modo oscuro por defecto: Obsidiana y Pizarra Suave) */
 .postit-card,
+.dash-postit,
 .note-composer,
 .modal--note {
   --note-bg: #3b351d;
@@ -4543,6 +4544,8 @@ code {
 /* Paleta Post-it auténtico papel pastel para temas claros (Esmeralda Nórdica y Arena Editorial) */
 :root[data-theme='esmeralda-nordica'] .postit-card,
 :root[data-theme='arena-editorial'] .postit-card,
+:root[data-theme='esmeralda-nordica'] .dash-postit,
+:root[data-theme='arena-editorial'] .dash-postit,
 :root[data-theme='esmeralda-nordica'] .note-composer,
 :root[data-theme='arena-editorial'] .note-composer,
 :root[data-theme='esmeralda-nordica'] .modal--note,
@@ -5997,6 +6000,304 @@ code {
   line-height: 1.45;
 }
 
+/* ==========================================================================
+   RESUMEN: TARJETAS DESTACADAS (AGENDA SEMANAL + NOTAS POST-IT)
+   ========================================================================== */
+
+.dash-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dash-calendar-body,
+.dash-notes-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dash-cal-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dash-cal-day {
+  padding: 9px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  transition: border-color var(--ease-fast), background var(--ease-fast), transform var(--ease-fast);
+}
+
+.dash-cal-day:hover {
+  border-color: var(--border-emerald);
+  background: var(--bg-hover);
+  transform: translateY(-1px);
+}
+
+.dash-cal-day.is-today {
+  border-color: var(--emerald);
+  background: var(--emerald-soft);
+  box-shadow: inset 0 0 0 1px var(--border-emerald);
+}
+
+.dash-cal-day.has-overdue {
+  border-color: var(--danger-border);
+}
+
+.dash-cal-day__dow {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.dash-cal-day.is-today .dash-cal-day__dow {
+  color: var(--emerald-bright);
+}
+
+.dash-cal-day__num {
+  font-size: 1rem;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.dash-cal-day__badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--tint-subtle);
+  color: var(--text-muted);
+}
+
+.dash-cal-day__badge.has-items {
+  background: var(--emerald);
+  color: var(--text-inverse);
+}
+
+.dash-cal-day__badge.is-overdue {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.dash-cal-upcoming {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dash-cal-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--ease-fast), background var(--ease-fast), transform var(--ease-fast);
+}
+
+.dash-cal-row:hover {
+  border-color: var(--border-emerald);
+  background: var(--bg-hover);
+  transform: translateX(2px);
+}
+
+.dash-cal-row.is-overdue {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+}
+
+.dash-cal-row__title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-cal-row__assignee {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-due-pill {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--tint-medium);
+  color: var(--text-secondary);
+}
+
+.dash-due-pill--today {
+  background: var(--emerald-soft);
+  color: var(--emerald-bright);
+  border: 1px solid var(--border-emerald);
+}
+
+.dash-due-pill--soon {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--status-en_progreso);
+}
+
+.dash-due-pill--overdue {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+/* Mini Post-its en Resumen */
+.dash-postit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dash-postit {
+  position: relative;
+  text-align: left;
+  font-family: var(--font-sans);
+  background: var(--note-bg);
+  color: var(--note-ink);
+  border: 1px solid var(--note-border);
+  border-top: 4px solid var(--note-accent);
+  border-radius: 6px 6px 14px 6px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 118px;
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  transition: transform var(--ease-fast), box-shadow var(--ease-fast);
+}
+
+.dash-postit::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  background: linear-gradient(135deg, var(--note-fold) 48%, transparent 52%);
+  border-top-left-radius: 4px;
+  pointer-events: none;
+}
+
+.dash-postit:hover {
+  transform: translateY(-2px) rotate(-0.3deg);
+  box-shadow: 0 8px 18px -8px rgba(15, 23, 42, 0.24);
+}
+
+.dash-postit__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dash-postit__cat {
+  font-size: 0.64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--note-chip-bg);
+  color: var(--note-ink);
+}
+
+.dash-postit__pin {
+  font-size: 0.72rem;
+  line-height: 1;
+}
+
+.dash-postit__title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.28;
+  color: var(--note-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dash-postit__text {
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--note-ink);
+  opacity: 0.88;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dash-postit__entity {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--note-chip-bg);
+  color: var(--note-ink);
+  align-self: flex-start;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-postit__time {
+  margin-top: auto;
+  font-size: 0.67rem;
+  color: var(--note-ink-muted);
+}
+
+.dash-notes-empty {
+  grid-column: 1 / -1;
+  padding: 24px 16px;
+  border-radius: var(--radius-sm);
+  border: 1.5px dashed var(--border-strong);
+  background: var(--bg-surface-elevated);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.dash-notes-empty__text {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
 @media (max-width: 1080px) {
   .cal-workweek-grid {
     grid-template-columns: repeat(5, minmax(195px, 1fr));
@@ -6020,7 +6321,8 @@ code {
   .form-grid--two,
   .form-grid--name-code,
   .member-detail-kpis,
-  .notes-board-grid {
+  .notes-board-grid,
+  .dash-postit-grid {
     grid-template-columns: 1fr;
   }
 
