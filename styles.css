@@ -6745,6 +6745,77 @@ code {
   color: var(--text-primary);
 }
 
+/* ==========================================================================
+   INFORMES PDF: Modal configurador y barra de acciones en ficha
+   ========================================================================== */
+
+.member-detail-bar__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pdf-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+}
+
+.pdf-mode-switch .view-switch__btn {
+  justify-content: center;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+}
+
+.pdf-report-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.pdf-report-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--emerald-soft);
+  border: 1px solid var(--border-emerald);
+}
+
+.pdf-preview-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pdf-preview-stat__label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.pdf-preview-stat__val {
+  font-size: 0.92rem;
+  color: var(--text-primary);
+}
+
+.pdf-preview-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 1180px) {
   .stats-kpi-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

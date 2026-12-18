@@ -12,6 +12,13 @@ import {
   MAX_ATTACHMENT_BYTES,
   NOTE_COLORS,
 } from './storage.js';
+import {
+  buildUserPdfReport,
+  buildSectionPdfReport,
+  filterItemsForPdf,
+  triggerBlobDownload,
+  openPdfPreviewTab,
+} from './pdf-reports.js';
 
 const STATUS_CONFIG = Object.freeze({
   pendiente: { label: 'Pendiente', order: 0 },
@@ -249,6 +256,7 @@ const state = {
   removedAttachmentKeys: [],
   previewDocUrl: null,
   previewDocMeta: null,
+  pdfReportMode: 'user',
   confirmAction: null,
   draggedItemId: null,
 };
@@ -545,6 +553,7 @@ const dom = {
   statsSectionFilter: $('statsSectionFilter'),
   statsTypeSwitch: $('statsTypeSwitch'),
   statsScopeCounter: $('statsScopeCounter'),
+  btnStatsPdfReport: $('btnStatsPdfReport'),
   btnExportStatsCsv: $('btnExportStatsCsv'),
   statsKpisGrid: $('statsKpisGrid'),
   statsStatusDonut: $('statsStatusDonut'),
@@ -553,6 +562,29 @@ const dom = {
   statsSectionBars: $('statsSectionBars'),
   statsTopEntities: $('statsTopEntities'),
   statsSubtasksAndNotes: $('statsSubtasksAndNotes'),
+
+  // Accesos PDF adicionales y Modal Informes PDF
+  btnDashOpenPdfModal: $('btnDashOpenPdfModal'),
+  btnTeamPdfReport: $('btnTeamPdfReport'),
+  btnMemberDetailPdf: $('btnMemberDetailPdf'),
+  pdfReportModalBackdrop: $('pdfReportModalBackdrop'),
+  pdfReportForm: $('pdfReportForm'),
+  pdfReportModeSwitch: $('pdfReportModeSwitch'),
+  pdfReportTargetLabel: $('pdfReportTargetLabel'),
+  pdfReportTargetSelect: $('pdfReportTargetSelect'),
+  pdfReportStatusFilter: $('pdfReportStatusFilter'),
+  pdfReportTypeFilter: $('pdfReportTypeFilter'),
+  pdfReportOrientation: $('pdfReportOrientation'),
+  pdfReportIncludeDesc: $('pdfReportIncludeDesc'),
+  pdfReportIncludeSubtasks: $('pdfReportIncludeSubtasks'),
+  pdfReportIncludeEmptyWrap: $('pdfReportIncludeEmptyWrap'),
+  pdfReportIncludeEmpty: $('pdfReportIncludeEmpty'),
+  pdfReportIncludeEmptyLabel: $('pdfReportIncludeEmptyLabel'),
+  pdfReportSummaryBox: $('pdfReportSummaryBox'),
+  btnClosePdfReportModal: $('btnClosePdfReportModal'),
+  btnCancelPdfReport: $('btnCancelPdfReport'),
+  btnPreviewPdfReport: $('btnPreviewPdfReport'),
+  btnDownloadPdfReport: $('btnDownloadPdfReport'),
 
   // Modal Ficha Detallada Miembro
   memberDetailBackdrop: $('memberDetailBackdrop'),
@@ -1689,6 +1721,9 @@ function renderTeamSheets() {
           + Asignar tarea
         </button>
         <div class="member-sheet__footer-links">
+          <button type="button" class="btn btn--secondary btn--sm" data-member-pdf="${escapeHtml(profile.name)}" title="Descargar informe PDF de las tareas de ${escapeHtml(profile.name)}">
+            📄 PDF
+          </button>
           <button type="button" class="btn btn--secondary btn--sm" data-open-member-calendar="${escapeHtml(profile.name)}" title="Abrir calendario de tareas asignadas">
             📅 Calendario
           </button>
@@ -4407,6 +4442,238 @@ function renderEstadisticasSection() {
 }
 
 /* ==========================================================================
+   INFORMES PDF (Por Usuario y por Sección orgánica)
+   ========================================================================== */
+
+function getPdfAvailableSections() {
+  const sections = [...ORG_SECTION_ORDER];
+  for (const item of state.items) {
+    const sec = getAssigneeSectionUnit(item.assignee);
+    if (sec && !sections.includes(sec)) sections.push(sec);
+  }
+  return sections;
+}
+
+function getPdfWorkspaceBranding() {
+  return {
+    workspaceName: state.settings?.workspaceName || 'TEAMFLOW',
+    workspaceTagline: state.settings?.workspaceTagline || 'GESTIÓN TRIBUTARIA V2.0',
+  };
+}
+
+function populatePdfReportTargets(preferredTarget = 'all') {
+  if (!dom.pdfReportTargetSelect) return;
+  const mode = state.pdfReportMode === 'section' ? 'section' : 'user';
+  const profiles = getCombinedProfiles();
+
+  if (mode === 'user') {
+    if (dom.pdfReportTargetLabel) dom.pdfReportTargetLabel.textContent = 'Usuario seleccionado';
+    if (dom.pdfReportIncludeEmptyLabel) {
+      dom.pdfReportIncludeEmptyLabel.textContent = 'Incluir usuarios sin tareas en el informe completo';
+    }
+    const memberOpts = profiles.map((p) => {
+      const count = state.items.filter(
+        (i) => String(i.assignee || '').toLowerCase() === String(p.name || '').toLowerCase()
+      ).length;
+      const secPart = p.sectionUnit ? ` · ${p.sectionUnit}` : '';
+      return `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}${escapeHtml(secPart)} (${count})</option>`;
+    });
+    // Incluir posibles asignados que no tengan ficha de perfil
+    const knownNames = new Set(profiles.map((p) => String(p.name || '').toLowerCase()));
+    const extraAssignees = new Set();
+    for (const item of state.items) {
+      const a = String(item.assignee || '').trim();
+      if (a && !knownNames.has(a.toLowerCase())) extraAssignees.add(a);
+    }
+    for (const a of [...extraAssignees].sort((x, y) => x.localeCompare(y, 'es'))) {
+      const count = state.items.filter((i) => String(i.assignee || '').toLowerCase() === a.toLowerCase()).length;
+      memberOpts.push(`<option value="${escapeHtml(a)}">${escapeHtml(a)} (${count})</option>`);
+    }
+
+    dom.pdfReportTargetSelect.innerHTML = [
+      `<option value="all">Todos los usuarios (informe completo · ${state.items.length} registros)</option>`,
+      ...memberOpts,
+    ].join('');
+  } else {
+    if (dom.pdfReportTargetLabel) dom.pdfReportTargetLabel.textContent = 'Sección orgánica seleccionada';
+    if (dom.pdfReportIncludeEmptyLabel) {
+      dom.pdfReportIncludeEmptyLabel.textContent = 'Incluir secciones sin tareas en el informe completo';
+    }
+    const sections = getPdfAvailableSections();
+    const secOpts = sections.map((sec) => {
+      const count = state.items.filter((i) => getAssigneeSectionUnit(i.assignee) === sec).length;
+      return `<option value="${escapeHtml(sec)}">${escapeHtml(sec)} (${count})</option>`;
+    });
+    dom.pdfReportTargetSelect.innerHTML = [
+      `<option value="all">Todas las secciones orgánicas (informe completo · ${state.items.length} registros)</option>`,
+      ...secOpts,
+    ].join('');
+  }
+
+  const validValues = new Set([...dom.pdfReportTargetSelect.options].map((o) => o.value));
+  dom.pdfReportTargetSelect.value = validValues.has(preferredTarget) ? preferredTarget : 'all';
+}
+
+function renderPdfReportSummary() {
+  if (!dom.pdfReportSummaryBox || !dom.pdfReportTargetSelect) return;
+  const mode = state.pdfReportMode === 'section' ? 'section' : 'user';
+  const target = dom.pdfReportTargetSelect.value || 'all';
+  const statusFilter = dom.pdfReportStatusFilter?.value || 'all';
+  const typeFilter = dom.pdfReportTypeFilter?.value || 'all';
+
+  if (dom.pdfReportIncludeEmptyWrap) {
+    dom.pdfReportIncludeEmptyWrap.hidden = target !== 'all';
+  }
+
+  const filtered = filterItemsForPdf(state.items, { statusFilter, typeFilter });
+  let scoped = filtered;
+  if (mode === 'user' && target !== 'all') {
+    scoped = filtered.filter((i) => String(i.assignee || '').toLowerCase() === target.toLowerCase());
+  } else if (mode === 'section' && target !== 'all') {
+    scoped = filtered.filter((i) => getAssigneeSectionUnit(i.assignee) === target);
+  }
+
+  const openCount = scoped.filter((i) => i.status !== 'resuelto').length;
+  const resolvedCount = scoped.length - openCount;
+  const overdueCount = scoped.filter((i) => isOverdue(i)).length;
+  const scopeLabel =
+    target === 'all'
+      ? mode === 'user'
+        ? 'Todos los usuarios'
+        : 'Todas las secciones orgánicas'
+      : target;
+
+  dom.pdfReportSummaryBox.innerHTML = `
+    <div class="pdf-preview-stat">
+      <span class="pdf-preview-stat__label">Alcance del informe</span>
+      <strong class="pdf-preview-stat__val">${escapeHtml(scopeLabel)}</strong>
+    </div>
+    <div class="pdf-preview-pills">
+      <span class="stats-due-chip"><span>Registros</span><strong>${scoped.length}</strong></span>
+      <span class="stats-due-chip"><span>Abiertas</span><strong>${openCount}</strong></span>
+      <span class="stats-due-chip"><span>Resueltas</span><strong>${resolvedCount}</strong></span>
+      <span class="stats-due-chip"><span>Vencidas</span><strong${overdueCount > 0 ? ' style="color:var(--danger)"' : ''}>${overdueCount}</strong></span>
+    </div>
+  `;
+}
+
+function setPdfReportMode(mode, preferredTarget = 'all') {
+  state.pdfReportMode = mode === 'section' ? 'section' : 'user';
+  if (dom.pdfReportModeSwitch) {
+    dom.pdfReportModeSwitch.querySelectorAll('[data-pdf-mode]').forEach((btn) => {
+      const active = btn.dataset.pdfMode === state.pdfReportMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+  populatePdfReportTargets(preferredTarget);
+  renderPdfReportSummary();
+}
+
+function openPdfReportModal({
+  mode = 'user',
+  target = 'all',
+  statusFilter = 'all',
+  typeFilter = 'all',
+} = {}) {
+  if (!dom.pdfReportModalBackdrop) return;
+  if (dom.pdfReportStatusFilter) dom.pdfReportStatusFilter.value = statusFilter;
+  if (dom.pdfReportTypeFilter) dom.pdfReportTypeFilter.value = typeFilter;
+  setPdfReportMode(mode, target);
+  dom.pdfReportModalBackdrop.hidden = false;
+  dom.pdfReportTargetSelect?.focus();
+}
+
+function closePdfReportModal() {
+  if (dom.pdfReportModalBackdrop) dom.pdfReportModalBackdrop.hidden = true;
+}
+
+function buildPdfFromModalConfig() {
+  const { workspaceName, workspaceTagline } = getPdfWorkspaceBranding();
+  const mode = state.pdfReportMode === 'section' ? 'section' : 'user';
+  const target = dom.pdfReportTargetSelect?.value || 'all';
+  const common = {
+    workspaceName,
+    workspaceTagline,
+    profiles: getCombinedProfiles(),
+    items: state.items,
+    statusFilter: dom.pdfReportStatusFilter?.value || 'all',
+    typeFilter: dom.pdfReportTypeFilter?.value || 'all',
+    includeDescriptions: dom.pdfReportIncludeDesc ? dom.pdfReportIncludeDesc.checked : true,
+    includeSubtasks: dom.pdfReportIncludeSubtasks ? dom.pdfReportIncludeSubtasks.checked : true,
+    includeEmpty: dom.pdfReportIncludeEmpty ? dom.pdfReportIncludeEmpty.checked : false,
+    orientation: dom.pdfReportOrientation?.value || 'landscape',
+  };
+
+  if (mode === 'section') {
+    return buildSectionPdfReport({
+      ...common,
+      sectionTarget: target,
+      sectionOrder: [...ORG_SECTION_ORDER],
+      getAssigneeSectionUnit,
+    });
+  }
+  return buildUserPdfReport({
+    ...common,
+    userTarget: target,
+  });
+}
+
+function handleDownloadPdfFromModal(event) {
+  if (event) event.preventDefault();
+  try {
+    const result = buildPdfFromModalConfig();
+    triggerBlobDownload(result.blob, result.filename);
+    closePdfReportModal();
+    showToast(
+      `PDF descargado: ${result.filename} (${result.pageCount} ${result.pageCount === 1 ? 'página' : 'páginas'})`
+    );
+  } catch (error) {
+    showToast(`No se pudo generar el PDF: ${error.message || error}`, { variant: 'error' });
+  }
+}
+
+function handlePreviewPdfFromModal() {
+  try {
+    const result = buildPdfFromModalConfig();
+    const opened = openPdfPreviewTab(result.blob);
+    if (!opened) {
+      triggerBlobDownload(result.blob, result.filename);
+      showToast('El navegador bloqueó la pestaña emergente; se ha descargado el PDF directamente.');
+    } else {
+      showToast(`Vista previa PDF abierta (${result.pageCount} ${result.pageCount === 1 ? 'página' : 'páginas'})`);
+    }
+  } catch (error) {
+    showToast(`No se pudo previsualizar el PDF: ${error.message || error}`, { variant: 'error' });
+  }
+}
+
+function handleQuickMemberPdf(memberName, statusFilter = 'all') {
+  if (!memberName) return;
+  try {
+    const { workspaceName, workspaceTagline } = getPdfWorkspaceBranding();
+    const result = buildUserPdfReport({
+      workspaceName,
+      workspaceTagline,
+      userTarget: memberName,
+      profiles: getCombinedProfiles(),
+      items: state.items,
+      statusFilter,
+      typeFilter: 'all',
+      includeDescriptions: true,
+      includeSubtasks: true,
+      orientation: 'landscape',
+    });
+    triggerBlobDownload(result.blob, result.filename);
+    showToast(
+      `PDF de ${memberName} descargado (${result.itemCount} ${result.itemCount === 1 ? 'registro' : 'registros'})`
+    );
+  } catch (error) {
+    showToast(`No se pudo generar el PDF de ${memberName}: ${error.message || error}`, { variant: 'error' });
+  }
+}
+
+/* ==========================================================================
    SECCIÓN CONFIGURACIÓN
    ========================================================================== */
 
@@ -4803,22 +5070,27 @@ async function buildStandaloneHtmlBundle() {
 
   let mainScriptNode = moduleScript;
   if (moduleScript) {
-    const [storageResp, appResp] = await Promise.all([
+    const [storageResp, pdfResp, appResp] = await Promise.all([
       fetch('./storage.js', { cache: 'no-store' }),
+      fetch('./pdf-reports.js', { cache: 'no-store' }),
       fetch('./app.js', { cache: 'no-store' }),
     ]);
-    if (!storageResp.ok || !appResp.ok) {
-      throw new Error('No se pudieron leer storage.js y app.js para empaquetar la aplicación.');
+    if (!storageResp.ok || !pdfResp.ok || !appResp.ok) {
+      throw new Error('No se pudieron leer storage.js, pdf-reports.js y app.js para empaquetar la aplicación.');
     }
-    const [storageCode, appCode] = await Promise.all([storageResp.text(), appResp.text()]);
+    const [storageCode, pdfCode, appCode] = await Promise.all([
+      storageResp.text(),
+      pdfResp.text(),
+      appResp.text(),
+    ]);
     const storageClean = storageCode
       .replace(/^export\s+default\s+storage;\s*$/gm, '')
       .replace(/^export\s+(?=(?:const|async\s+function|function)\b)/gm, '');
-    const appClean = appCode.replace(
-      /^import\s+\{[^}]+\}\s+from\s+['"]\.\/storage\.js['"];\s*$/gm,
-      ''
-    );
-    const bundledJs = `(() => {\n'use strict';\n${storageClean}\n\n${appClean}\n})();\n`.replace(
+    const pdfClean = pdfCode.replace(/^export\s+(?=(?:const|async\s+function|function|class)\b)/gm, '');
+    const appClean = appCode
+      .replace(/^import\s+\{[^}]+\}\s+from\s+['"]\.\/storage\.js['"];\s*$/gm, '')
+      .replace(/^import\s+\{[^}]+\}\s+from\s+['"]\.\/pdf-reports\.js['"];\s*$/gm, '');
+    const bundledJs = `(() => {\n'use strict';\n${storageClean}\n\n${pdfClean}\n\n${appClean}\n})();\n`.replace(
       closeScriptRegex,
       '<\\/script'
     );
@@ -6079,8 +6351,38 @@ function bindEvents() {
       renderEstadisticasSection();
     });
   }
+  if (dom.btnStatsPdfReport) {
+    dom.btnStatsPdfReport.addEventListener('click', () => {
+      openPdfReportModal({
+        mode: 'section',
+        target: state.statsSectionFilter || 'all',
+        typeFilter: state.statsTypeFilter || 'all',
+      });
+    });
+  }
   if (dom.btnExportStatsCsv) {
     dom.btnExportStatsCsv.addEventListener('click', handleExportStatsCsv);
+  }
+  if (dom.btnDashOpenPdfModal) {
+    dom.btnDashOpenPdfModal.addEventListener('click', () => {
+      openPdfReportModal({ mode: 'user', target: 'all' });
+    });
+  }
+  if (dom.btnTeamPdfReport) {
+    dom.btnTeamPdfReport.addEventListener('click', () => {
+      const hasSection = state.teamFilterSection && state.teamFilterSection !== 'all';
+      openPdfReportModal({
+        mode: hasSection ? 'section' : 'user',
+        target: hasSection ? state.teamFilterSection : 'all',
+      });
+    });
+  }
+  if (dom.btnMemberDetailPdf) {
+    dom.btnMemberDetailPdf.addEventListener('click', () => {
+      if (state.memberDetailName) {
+        handleQuickMemberPdf(state.memberDetailName, state.memberDetailTaskFilter || 'all');
+      }
+    });
   }
   if (dom.statsMemberBars) {
     dom.statsMemberBars.addEventListener('click', (e) => {
@@ -6333,6 +6635,12 @@ function bindEvents() {
       const quickAdd = event.target.closest('[data-quick-add]');
       if (quickAdd) {
         openCreateModal({ defaultStatus: quickAdd.dataset.quickAdd });
+        return;
+      }
+
+      const memberPdfBtn = event.target.closest('[data-member-pdf]');
+      if (memberPdfBtn) {
+        handleQuickMemberPdf(memberPdfBtn.dataset.memberPdf, 'all');
         return;
       }
 
@@ -7433,10 +7741,32 @@ function bindEvents() {
     }
   });
 
+  // Modal Generador de Informes PDF
+  if (dom.pdfReportForm) dom.pdfReportForm.addEventListener('submit', handleDownloadPdfFromModal);
+  if (dom.btnPreviewPdfReport) dom.btnPreviewPdfReport.addEventListener('click', handlePreviewPdfFromModal);
+  if (dom.btnClosePdfReportModal) dom.btnClosePdfReportModal.addEventListener('click', closePdfReportModal);
+  if (dom.btnCancelPdfReport) dom.btnCancelPdfReport.addEventListener('click', closePdfReportModal);
+  if (dom.pdfReportModalBackdrop) {
+    dom.pdfReportModalBackdrop.addEventListener('click', (e) => {
+      if (e.target === dom.pdfReportModalBackdrop) closePdfReportModal();
+    });
+  }
+  if (dom.pdfReportModeSwitch) {
+    dom.pdfReportModeSwitch.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pdf-mode]');
+      if (!btn) return;
+      setPdfReportMode(btn.dataset.pdfMode, 'all');
+    });
+  }
+  [dom.pdfReportTargetSelect, dom.pdfReportStatusFilter, dom.pdfReportTypeFilter].filter(Boolean).forEach((el) => {
+    el.addEventListener('change', renderPdfReportSummary);
+  });
+
   // Atajos de teclado
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!dom.confirmModalBackdrop.hidden) closeConfirmModal();
+      else if (dom.pdfReportModalBackdrop && !dom.pdfReportModalBackdrop.hidden) closePdfReportModal();
       else if (dom.docPreviewBackdrop && !dom.docPreviewBackdrop.hidden) closeDocPreviewModal();
       else if (dom.noteModalBackdrop && !dom.noteModalBackdrop.hidden) closeNoteModal();
       else if (!dom.htmlExportModalBackdrop.hidden) closeHtmlExportModal();
@@ -7450,6 +7780,7 @@ function bindEvents() {
     }
 
     const modalOpen =
+      (dom.pdfReportModalBackdrop && !dom.pdfReportModalBackdrop.hidden) ||
       (dom.docPreviewBackdrop && !dom.docPreviewBackdrop.hidden) ||
       (dom.noteModalBackdrop && !dom.noteModalBackdrop.hidden) ||
       !dom.htmlExportModalBackdrop.hidden ||

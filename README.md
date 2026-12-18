@@ -21,14 +21,21 @@ Aplicación web estática (*zero-build*, HTML5 + CSS Vanilla + ES Modules) con *
   - **6 KPIs ejecutivos**: Total de registros, Tasa de resolución, Cumplimiento de plazo, Trabajo en curso (WIP), Entidades activas y Notas Post-it.
   - **Gráficos SVG interactivos**: **Evolución por fases** (`7D` / `14D` / `30D`, movida desde Resumen), **Donut de estado** y proporción Tareas vs. Incidencias, **barras verticales agrupadas por prioridad** + **salud de vencimientos**, **carga apilada por miembro** (clic para abrir ficha), **actividad por sección orgánica**, **Top entidades delegantes** (clic para filtrar el tablero) y **anillo de subtareas + desglose de Post-its** por color y etiqueta.
 
+- **Generador nativo de Informes PDF por Usuario y por Sección orgánica**:
+  - **Descarga directa sin dependencias externas (`pdf-reports.js`)**: genera documentos PDF 1.4 listos para compartir o imprimir (Horizontal A4 o Vertical A4) con cabecera corporativa, 6 KPIs, barra visual de fases, tablas paginadas, etiquetas de prioridad/estado, alertas de vencimiento, descripciones y checklist de subtareas.
+  - **Informes por Usuario**: descarga las tareas de una persona concreta (también en 1 clic desde su tarjeta en `Equipo` o desde su ficha individual) o un informe consolidado con todos los usuarios y tabla comparativa inicial.
+  - **Informes por Sección orgánica**: genera el informe de cualquier sección (`Dirección del Servicio`, `Gestión Tributaria`, `Inspección`, `Catastro`, `Apoyo transversal`) o de todas las secciones a la vez, incluyendo el desglose de carga por miembro de cada sección.
+  - **Filtros y vista previa**: filtra por estado (*Todas / Abiertas / Vencidas / Resueltas*) y tipo (*Tareas / Incidencias*), con vista previa en pestaña nueva o descarga inmediata desde **Resumen**, **Estadísticas**, **Equipo** y cada **Ficha de miembro**.
+
 ## Estructura del proyecto
 
 ```text
 TAREAS_GT/
 ├── index.html                  # Shell principal con sidebar (Resumen, Tablero, Tareas, Incidencias, Notas, Calendario, Estadísticas, Equipo, Colaboradores, Entidades, Configuración)
-├── styles.css                  # Sistema de diseño multi-tema por variables CSS + estilos Post-it, Calendario y Estadísticas
+├── styles.css                  # Sistema de diseño multi-tema por variables CSS + estilos Post-it, Calendario, Estadísticas e Informes PDF
 ├── storage.js                  # Capa de persistencia asíncrona en Supabase (items, profiles, entities, notes, settings y Storage attachments)
-├── app.js                      # Controlador UI (Resumen, Estadísticas con SVG, Kanban/Lista, Post-its, Calendario, fichas, subtareas y adjuntos)
+├── pdf-reports.js              # Generador nativo de informes PDF (PDF 1.4, cero dependencias) por usuario y por sección orgánica
+├── app.js                      # Controlador UI (Resumen, Estadísticas con SVG, Informes PDF, Kanban/Lista, Post-its, Calendario, fichas, subtareas y adjuntos)
 ├── supabase_notes.sql          # Script SQL para crear la tabla `public.notes`, sus permisos GRANT y políticas RLS en Supabase
 ├── supabase_calendar_index.sql # Índice opcional en `public.items (assignee, due_date)` para acelerar consultas del calendario
 └── README.md                   # Documentación del proyecto

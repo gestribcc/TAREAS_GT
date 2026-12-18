@@ -365,7 +365,10 @@
             <button type="button" class="btn btn--secondary" data-jump-section="estadisticas" id="btnDashOpenStats">
               Estadísticas →
             </button>
-            <button type="button" class="btn btn--ghost" data-jump-section="colaboradores" id="btnDashOpenCollab">
+            <button type="button" class="btn btn--emerald-ghost" id="btnDashOpenPdfModal" title="Generar informes en PDF por usuario o por sección orgánica">
+              📄 Informes PDF
+            </button>
+            <button type="button" class="btn btn--secondary" data-jump-section="colaboradores" id="btnDashOpenCollab">
               Colaboradores
             </button>
           </div>
@@ -763,6 +766,9 @@
             </div>
 
             <div class="toolbar__right">
+              <button type="button" id="btnTeamPdfReport" class="btn btn--emerald-ghost" title="Generar informe PDF por usuario o por sección">
+                📄 Informes PDF
+              </button>
               <button type="button" id="btnAddProfileFromTeam" class="btn btn--secondary">
                 + Añadir miembro
               </button>
@@ -1174,6 +1180,9 @@
 
             <div class="toolbar__right">
               <span class="results-counter" id="statsScopeCounter">0 registros analizados</span>
+              <button type="button" id="btnStatsPdfReport" class="btn btn--primary btn--sm" title="Generar informe PDF por sección o por usuario">
+                📄 Informe PDF
+              </button>
               <button type="button" id="btnExportStatsCsv" class="btn btn--emerald-ghost btn--sm" title="Descargar resumen estadístico en CSV (Excel)">
                 ↓ Exportar CSV
               </button>
@@ -1860,9 +1869,14 @@
             </div>
           </div>
 
-          <button type="button" id="btnAssignToMemberDetail" class="btn btn--primary btn--sm">
-            + Asignar registro
-          </button>
+          <div class="member-detail-bar__right">
+            <button type="button" id="btnMemberDetailPdf" class="btn btn--emerald-ghost btn--sm" title="Descargar informe PDF con las tareas de este usuario">
+              📄 Informe PDF
+            </button>
+            <button type="button" id="btnAssignToMemberDetail" class="btn btn--primary btn--sm">
+              + Asignar registro
+            </button>
+          </div>
         </div>
         <div class="member-detail-list" id="memberDetailList"></div>
       </div>
@@ -2202,6 +2216,103 @@
           <div class="modal__footer-right">
             <button type="button" id="btnCancelNoteModal" class="btn btn--secondary">Cancelar</button>
             <button type="submit" id="btnSubmitNote" class="btn btn--primary">Guardar nota</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Generador de Informes PDF (por Usuario y por Sección) -->
+  <div class="modal-backdrop" id="pdfReportModalBackdrop" hidden>
+    <div class="modal modal--lg" id="pdfReportModal" role="dialog" aria-modal="true" aria-labelledby="pdfReportModalTitle">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="pdfReportModalTitle">Generar informe en PDF</h2>
+          <p class="modal__subtitle">
+            Descarga informes ejecutivos en PDF con KPIs, estados, vencimientos y subtareas por usuario o por sección orgánica.
+          </p>
+        </div>
+        <button type="button" class="icon-btn" id="btnClosePdfReportModal" aria-label="Cerrar generador de informes PDF">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+
+      <form id="pdfReportForm" class="modal__form" novalidate>
+        <div class="form-field">
+          <label class="form-label">Tipo de informe</label>
+          <div class="view-switch pdf-mode-switch" id="pdfReportModeSwitch" role="group" aria-label="Tipo de informe PDF">
+            <button type="button" class="view-switch__btn is-active" data-pdf-mode="user" aria-pressed="true">
+              👤 Por Usuario
+            </button>
+            <button type="button" class="view-switch__btn" data-pdf-mode="section" aria-pressed="false">
+              🏛 Por Sección orgánica
+            </button>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="pdfReportTargetSelect" class="form-label" id="pdfReportTargetLabel">Usuario seleccionado</label>
+          <select id="pdfReportTargetSelect" class="select select--full"></select>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="pdfReportStatusFilter" class="form-label">Estado de tareas</label>
+            <select id="pdfReportStatusFilter" class="select select--full">
+              <option value="all">Todas (abiertas y resueltas)</option>
+              <option value="open">Solo abiertas</option>
+              <option value="overdue">Solo vencidas</option>
+              <option value="resuelto">Solo resueltas</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label for="pdfReportTypeFilter" class="form-label">Tipo de registro</label>
+            <select id="pdfReportTypeFilter" class="select select--full">
+              <option value="all">Tareas e Incidencias</option>
+              <option value="tarea">Solo Tareas</option>
+              <option value="incidencia">Solo Incidencias</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label for="pdfReportOrientation" class="form-label">Orientación de página</label>
+            <select id="pdfReportOrientation" class="select select--full">
+              <option value="landscape">Horizontal (A4 Apaisado)</option>
+              <option value="portrait">Vertical (A4)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="pdf-report-options">
+          <label class="toggle-row">
+            <input type="checkbox" id="pdfReportIncludeDesc" checked />
+            <span>Incluir descripción de cada tarea</span>
+          </label>
+          <label class="toggle-row">
+            <input type="checkbox" id="pdfReportIncludeSubtasks" checked />
+            <span>Incluir checklist de subtareas</span>
+          </label>
+          <label class="toggle-row" id="pdfReportIncludeEmptyWrap">
+            <input type="checkbox" id="pdfReportIncludeEmpty" />
+            <span id="pdfReportIncludeEmptyLabel">Incluir usuarios sin tareas en el informe completo</span>
+          </label>
+        </div>
+
+        <div class="pdf-report-preview" id="pdfReportSummaryBox" aria-live="polite"></div>
+
+        <footer class="modal__footer">
+          <button type="button" id="btnPreviewPdfReport" class="btn btn--secondary btn--sm" title="Abrir el PDF en una nueva pestaña del navegador">
+            👁 Vista previa PDF
+          </button>
+          <div class="modal__footer-right">
+            <button type="button" id="btnCancelPdfReport" class="btn btn--ghost">Cancelar</button>
+            <button type="submit" id="btnDownloadPdfReport" class="btn btn--primary">
+              ↓ Descargar PDF
+            </button>
           </div>
         </footer>
       </form>
