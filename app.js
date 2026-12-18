@@ -214,12 +214,12 @@ const state = {
   editingNoteId: null,
   draggedNoteId: null,
   calendarMember: null,
-  calendarYear: _nowCalInit.getFullYear(),
-  calendarMonth: _nowCalInit.getMonth(),
+  calendarMode: 'month',
+  calendarFocusDate: `${_nowCalInit.getFullYear()}-${String(_nowCalInit.getMonth() + 1).padStart(2, '0')}-${String(_nowCalInit.getDate()).padStart(2, '0')}`,
   calendarStatusFilter: 'all',
   calendarTypeFilter: 'all',
-  memberCalendarYear: _nowCalInit.getFullYear(),
-  memberCalendarMonth: _nowCalInit.getMonth(),
+  memberCalendarMode: 'month',
+  memberCalendarFocusDate: `${_nowCalInit.getFullYear()}-${String(_nowCalInit.getMonth() + 1).padStart(2, '0')}-${String(_nowCalInit.getDate()).padStart(2, '0')}`,
   teamSearch: '',
   teamFilterSection: 'all',
   teamFilterLevel: 'all',
@@ -2902,13 +2902,58 @@ const CALENDAR_MONTH_NAMES_ES = Object.freeze([
   'Diciembre',
 ]);
 
+const CALENDAR_MONTH_SHORT_ES = Object.freeze([
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+]);
+
 const CALENDAR_WEEKDAYS_ES = Object.freeze(['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']);
+const CALENDAR_WEEKDAYS_FULL_ES = Object.freeze([
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+  'Domingo',
+]);
 
 function formatLocalIsoDate(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function parseLocalIsoDate(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return new Date();
+  return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+}
+
+function getMondayOfWeek(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const offset = (d.getDay() + 6) % 7; // Lun=0 ... Dom=6
+  d.setDate(d.getDate() - offset);
+  return d;
+}
+
+function getIsoWeekNumber(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
 }
 
 function resolveLoggedInMemberName() {
@@ -2936,33 +2981,50 @@ function ensureCalendarMemberSelection() {
   return state.calendarMember;
 }
 
-function shiftCalendarMonth(scope, delta) {
-  const isMember = scope === 'member';
-  const curY = isMember ? state.memberCalendarYear : state.calendarYear;
-  const curM = isMember ? state.memberCalendarMonth : state.calendarMonth;
-  const next = new Date(curY, curM + delta, 1);
-  if (isMember) {
-    state.memberCalendarYear = next.getFullYear();
-    state.memberCalendarMonth = next.getMonth();
+function rerenderCalendarScope(scope) {
+  if (scope === 'member') {
     if (state.memberDetailName) renderMemberDetailModalContent(state.memberDetailName);
   } else {
-    state.calendarYear = next.getFullYear();
-    state.calendarMonth = next.getMonth();
     renderCalendarSection();
   }
 }
 
-function jumpCalendarToToday(scope) {
-  const now = new Date();
+function setCalendarMode(scope, mode) {
+  const safeMode = ['month', 'workweek', 'day'].includes(mode) ? mode : 'month';
+  if (scope === 'member') state.memberCalendarMode = safeMode;
+  else state.calendarMode = safeMode;
+  rerenderCalendarScope(scope);
+}
+
+function setCalendarFocusDate(scope, isoDate, switchMode = null) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || ''))) return;
   if (scope === 'member') {
-    state.memberCalendarYear = now.getFullYear();
-    state.memberCalendarMonth = now.getMonth();
-    if (state.memberDetailName) renderMemberDetailModalContent(state.memberDetailName);
+    state.memberCalendarFocusDate = isoDate;
+    if (switchMode) state.memberCalendarMode = switchMode;
   } else {
-    state.calendarYear = now.getFullYear();
-    state.calendarMonth = now.getMonth();
-    renderCalendarSection();
+    state.calendarFocusDate = isoDate;
+    if (switchMode) state.calendarMode = switchMode;
   }
+  rerenderCalendarScope(scope);
+}
+
+function shiftCalendarPeriod(scope, delta) {
+  const isMember = scope === 'member';
+  const mode = isMember ? state.memberCalendarMode : state.calendarMode;
+  const focus = parseLocalIsoDate(isMember ? state.memberCalendarFocusDate : state.calendarFocusDate);
+  let next;
+  if (mode === 'day') {
+    next = new Date(focus.getFullYear(), focus.getMonth(), focus.getDate() + delta);
+  } else if (mode === 'workweek') {
+    next = new Date(focus.getFullYear(), focus.getMonth(), focus.getDate() + delta * 7);
+  } else {
+    next = new Date(focus.getFullYear(), focus.getMonth() + delta, 1);
+  }
+  setCalendarFocusDate(scope, formatLocalIsoDate(next));
+}
+
+function jumpCalendarToToday(scope) {
+  setCalendarFocusDate(scope, getTodayIso());
 }
 
 async function handleDueDateChange(itemId, newDueDate) {
@@ -3040,15 +3102,7 @@ function exportCalendarToIcs(items, label = 'equipo') {
   showToast(`Calendario exportado (${dated.length} ${dated.length === 1 ? 'tarea' : 'tareas'})`);
 }
 
-function buildMonthlyCalendarHtml({ year, month, items, assigneeName = null, scope = 'main' }) {
-  const todayIso = getTodayIso();
-  const firstOfMonth = new Date(year, month, 1);
-  // Lunes = 0 ... Domingo = 6
-  const startOffset = (firstOfMonth.getDay() + 6) % 7;
-  const gridStart = new Date(year, month, 1 - startOffset);
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
-
+function groupCalendarItems(items) {
   const itemsByDate = new Map();
   const undatedItems = [];
   for (const item of items) {
@@ -3061,7 +3115,6 @@ function buildMonthlyCalendarHtml({ year, month, items, assigneeName = null, sco
     }
   }
 
-  // Ordenar tareas dentro de cada día: abiertas primero, luego mayor prioridad
   for (const list of itemsByDate.values()) {
     list.sort((a, b) => {
       const aDone = a.status === 'resuelto' ? 1 : 0;
@@ -3070,148 +3123,418 @@ function buildMonthlyCalendarHtml({ year, month, items, assigneeName = null, sco
       return (PRIORITY_CONFIG[b.priority]?.weight || 0) - (PRIORITY_CONFIG[a.priority]?.weight || 0);
     });
   }
+  return { itemsByDate, undatedItems };
+}
 
+function buildCalendarUndatedHtml(undatedItems) {
+  if (!undatedItems.length) return '';
+  return `
+    <div class="cal-undated">
+      <div class="cal-undated__head">
+        <span class="cal-undated__title">Tareas sin fecha fin (${undatedItems.length})</span>
+        <span class="cal-undated__hint">Arrastra cualquiera sobre un día del calendario para asignarle fecha fin en Supabase.</span>
+      </div>
+      <div class="cal-undated__list">
+        ${undatedItems
+          .map(
+            (item) => `
+              <button
+                type="button"
+                class="cal-task-pill cal-task-pill--undated cal-task-pill--prio-${escapeHtml(item.priority || 'media')}${item.status === 'resuelto' ? ' is-resolved' : ''}"
+                draggable="true"
+                data-cal-item-id="${escapeHtml(item.id)}"
+                data-action="edit"
+                data-id="${escapeHtml(item.id)}"
+                title="Haz clic para editar o arrastra sobre un día del calendario"
+              >
+                <span class="status-dot status-dot--${escapeHtml(item.status)}"></span>
+                <span class="cal-task-pill__code">${escapeHtml(item.code)}</span>
+                <span class="cal-task-pill__title">${escapeHtml(item.title)}</span>
+              </button>
+            `
+          )
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+function buildCalendarHtml({ focusDateIso, mode = 'month', items, assigneeName = null, scope = 'main' }) {
+  const safeMode = ['month', 'workweek', 'day'].includes(mode) ? mode : 'month';
+  const focusDate = parseLocalIsoDate(focusDateIso);
+  const year = focusDate.getFullYear();
+  const month = focusDate.getMonth();
+  const todayIso = getTodayIso();
+  const { itemsByDate, undatedItems } = groupCalendarItems(items);
   const showAssigneeBadge = !assigneeName || assigneeName === 'all';
   const defaultAddAssignee = assigneeName && assigneeName !== 'all' ? assigneeName : '';
-  const monthLabel = `${CALENDAR_MONTH_NAMES_ES[month]} ${year}`;
-  const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
-  const monthCount = items.filter((i) => String(i.dueDate || '').startsWith(monthPrefix)).length;
 
-  let cellsHtml = '';
-  for (let i = 0; i < totalCells; i += 1) {
-    const cellDate = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
-    const iso = formatLocalIsoDate(cellDate);
-    const isOutside = cellDate.getMonth() !== month;
+  let periodTitle = '';
+  let periodBadge = '';
+  let bodyHtml = '';
+
+  if (safeMode === 'workweek') {
+    const monday = getMondayOfWeek(focusDate);
+    const friday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 4);
+    const weekNum = getIsoWeekNumber(monday);
+    const sameMonth = monday.getMonth() === friday.getMonth();
+    periodTitle = sameMonth
+      ? `${monday.getDate()} – ${friday.getDate()} ${CALENDAR_MONTH_SHORT_ES[friday.getMonth()]} ${friday.getFullYear()}`
+      : `${monday.getDate()} ${CALENDAR_MONTH_SHORT_ES[monday.getMonth()]} – ${friday.getDate()} ${CALENDAR_MONTH_SHORT_ES[friday.getMonth()]} ${friday.getFullYear()}`;
+
+    let workweekCount = 0;
+    let colsHtml = '';
+
+    for (let i = 0; i < 5; i += 1) {
+      const dayDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      const iso = formatLocalIsoDate(dayDate);
+      const isToday = iso === todayIso;
+      const dayItems = itemsByDate.get(iso) || [];
+      workweekCount += dayItems.length;
+
+      const cardsHtml =
+        dayItems.length === 0
+          ? `<div class="cal-week-col__empty">Sin vencimientos</div>`
+          : dayItems
+              .map((item) => {
+                const overdue = isOverdue(item);
+                const resolved = item.status === 'resuelto';
+                const subSummary = getSubtaskSummary(item);
+                const subHtml =
+                  subSummary.total > 0
+                    ? `<span class="cal-week-card__sub">${subSummary.done}/${subSummary.total} subtareas</span>`
+                    : '';
+                const assigneeHtml =
+                  showAssigneeBadge && item.assignee
+                    ? `<span class="cal-week-card__assignee">${escapeHtml(item.assignee)}</span>`
+                    : '';
+                return `
+                  <article
+                    class="cal-week-card cal-week-card--prio-${escapeHtml(item.priority || 'media')}${overdue ? ' is-overdue' : ''}${resolved ? ' is-resolved' : ''}"
+                    draggable="true"
+                    data-cal-item-id="${escapeHtml(item.id)}"
+                  >
+                    <div class="cal-week-card__top">
+                      <span class="code-chip">${escapeHtml(item.code)}</span>
+                      <span class="prio-badge prio-badge--${escapeHtml(item.priority)}">${escapeHtml(PRIORITY_CONFIG[item.priority]?.label || item.priority)}</span>
+                      ${overdue ? '<span class="cal-overdue-mini">Vencida</span>' : ''}
+                    </div>
+                    <h4 class="cal-week-card__title" data-action="edit" data-id="${escapeHtml(item.id)}" role="button" tabindex="0" title="Abrir tarea">
+                      ${escapeHtml(item.title)}
+                    </h4>
+                    ${buildEntityChipHtml(item, { extraClass: 'entity-chip--card' })}
+                    ${subHtml}
+                    ${assigneeHtml}
+                    <div class="cal-week-card__footer">
+                      <select class="status-select status-select--xs" data-action="status" data-id="${escapeHtml(item.id)}" aria-label="Estado de ${escapeHtml(item.code)}">
+                        ${buildStatusOptionsHtml(item.status)}
+                      </select>
+                      <button type="button" class="icon-btn icon-btn--subtle" data-action="edit" data-id="${escapeHtml(item.id)}" title="Abrir tarea">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M12 20h9"></path>
+                          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                        </svg>
+                      </button>
+                    </div>
+                  </article>
+                `;
+              })
+              .join('');
+
+      colsHtml += `
+        <section class="cal-week-col cal-day${isToday ? ' is-today' : ''}" data-cal-drop-date="${iso}" data-cal-scope="${scope}">
+          <header class="cal-week-col__head">
+            <button type="button" class="cal-week-col__day-btn" data-cal-open-day="${iso}" data-cal-scope="${scope}" title="Ver detalle del día ${iso}">
+              <span class="cal-week-col__dow">${CALENDAR_WEEKDAYS_FULL_ES[i]}</span>
+              <span class="cal-week-col__date">${dayDate.getDate()} ${CALENDAR_MONTH_SHORT_ES[dayDate.getMonth()]}</span>
+            </button>
+            ${isToday ? '<span class="cal-day__today-tag">Hoy</span>' : ''}
+            <span class="cal-week-col__count">${dayItems.length}</span>
+            <button
+              type="button"
+              class="cal-day__add-btn"
+              data-cal-add-date="${iso}"
+              data-cal-add-assignee="${escapeHtml(defaultAddAssignee)}"
+              title="Añadir tarea con fecha fin ${iso}"
+              aria-label="Añadir tarea con fecha fin ${iso}"
+            >+</button>
+          </header>
+          <div class="cal-week-col__body">${cardsHtml}</div>
+        </section>
+      `;
+    }
+
+    // Comprobar si hay tareas en sábado o domingo de esa misma semana para avisar sin perderlas
+    const satDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 5);
+    const sunDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+    const satIso = formatLocalIsoDate(satDate);
+    const sunIso = formatLocalIsoDate(sunDate);
+    const satItems = itemsByDate.get(satIso) || [];
+    const sunItems = itemsByDate.get(sunIso) || [];
+    const weekendNotice =
+      satItems.length + sunItems.length > 0
+        ? `
+          <div class="cal-weekend-note">
+            <span>También hay <strong>${satItems.length + sunItems.length}</strong> ${satItems.length + sunItems.length === 1 ? 'tarea' : 'tareas'} con fecha fin en fin de semana:</span>
+            ${satItems.length > 0 ? `<button type="button" class="btn btn--ghost btn--xs" data-cal-open-day="${satIso}" data-cal-scope="${scope}">Sáb ${satDate.getDate()} (${satItems.length})</button>` : ''}
+            ${sunItems.length > 0 ? `<button type="button" class="btn btn--ghost btn--xs" data-cal-open-day="${sunIso}" data-cal-scope="${scope}">Dom ${sunDate.getDate()} (${sunItems.length})</button>` : ''}
+          </div>
+        `
+        : '';
+
+    periodBadge = `Sem. ${weekNum} · ${workweekCount} ${workweekCount === 1 ? 'vencimiento' : 'vencimientos'} (L–V)`;
+    bodyHtml = `<div class="cal-workweek-grid">${colsHtml}</div>${weekendNotice}`;
+  } else if (safeMode === 'day') {
+    const iso = formatLocalIsoDate(focusDate);
+    const dowIndex = (focusDate.getDay() + 6) % 7;
     const isToday = iso === todayIso;
-    const isWeekend = cellDate.getDay() === 0 || cellDate.getDay() === 6;
     const dayItems = itemsByDate.get(iso) || [];
 
-    const pillsHtml = dayItems
-      .map((item) => {
-        const overdue = isOverdue(item);
-        const resolved = item.status === 'resuelto';
-        const statusLabel = STATUS_CONFIG[item.status]?.label || item.status;
-        const prioLabel = PRIORITY_CONFIG[item.priority]?.label || item.priority;
-        const entitySuffix = item.entityCode ? ` · Entidad: ${item.entityCode} ${item.entityName || ''}` : '';
-        const tooltip = `${item.code} · ${item.title} (${statusLabel} · Prioridad ${prioLabel}${item.assignee ? ` · ${item.assignee}` : ''}${entitySuffix})`;
-        const initials = showAssigneeBadge && item.assignee
-          ? `<span class="cal-pill__assignee" title="${escapeHtml(item.assignee)}">${escapeHtml(getInitials(item.assignee))}</span>`
-          : '';
-        return `
-          <button
-            type="button"
-            class="cal-task-pill cal-task-pill--prio-${escapeHtml(item.priority || 'media')}${overdue ? ' is-overdue' : ''}${resolved ? ' is-resolved' : ''}"
-            draggable="true"
-            data-cal-item-id="${escapeHtml(item.id)}"
-            data-action="edit"
-            data-id="${escapeHtml(item.id)}"
-            title="${escapeHtml(tooltip)}"
-          >
-            <span class="cal-task-pill__top">
-              <span class="status-dot status-dot--${escapeHtml(item.status)}"></span>
-              <span class="cal-task-pill__code">${escapeHtml(item.code)}</span>
-              ${initials}
-            </span>
-            <span class="cal-task-pill__title">${escapeHtml(item.title)}</span>
-          </button>
-        `;
-      })
-      .join('');
+    periodTitle = `${CALENDAR_WEEKDAYS_FULL_ES[dowIndex]}, ${focusDate.getDate()} de ${CALENDAR_MONTH_NAMES_ES[month].toLowerCase()} de ${year}`;
+    periodBadge = `${dayItems.length} ${dayItems.length === 1 ? 'tarea' : 'tareas'} para este día`;
 
-    cellsHtml += `
-      <div
-        class="cal-day${isOutside ? ' is-outside' : ''}${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}"
-        data-cal-drop-date="${iso}"
-        data-cal-scope="${scope}"
-      >
-        <div class="cal-day__head">
-          <span class="cal-day__num">${cellDate.getDate()}</span>
-          ${isToday ? '<span class="cal-day__today-tag">Hoy</span>' : ''}
+    // Mini franja semanal (Lun–Dom) clicable y con soporte drop para reprogramar rápido
+    const monday = getMondayOfWeek(focusDate);
+    const miniStripHtml = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      const dIso = formatLocalIsoDate(d);
+      const count = (itemsByDate.get(dIso) || []).length;
+      const isSelected = dIso === iso;
+      const isStripToday = dIso === todayIso;
+      const isWknd = i >= 5;
+      return `
+        <button
+          type="button"
+          class="cal-mini-day cal-day${isSelected ? ' is-selected' : ''}${isStripToday ? ' is-today' : ''}${isWknd ? ' is-weekend' : ''}"
+          data-cal-open-day="${dIso}"
+          data-cal-drop-date="${dIso}"
+          data-cal-scope="${scope}"
+          title="${CALENDAR_WEEKDAYS_FULL_ES[i]} ${d.getDate()} (${count} ${count === 1 ? 'tarea' : 'tareas'})"
+        >
+          <span class="cal-mini-day__dow">${CALENDAR_WEEKDAYS_ES[i]}</span>
+          <span class="cal-mini-day__num">${d.getDate()}</span>
+          <span class="cal-mini-day__count${count > 0 ? ' has-items' : ''}">${count}</span>
+        </button>
+      `;
+    }).join('');
+
+    const agendaCardsHtml =
+      dayItems.length === 0
+        ? `
+          <div class="cal-day-empty">
+            <p class="cal-day-empty__title">No hay tareas con fecha fin el ${escapeHtml(CALENDAR_WEEKDAYS_FULL_ES[dowIndex].toLowerCase())} ${focusDate.getDate()} de ${escapeHtml(CALENDAR_MONTH_NAMES_ES[month].toLowerCase())}.</p>
+            <p class="cal-day-empty__desc">Puedes crear una nueva entrega para este día o arrastrar una tarea sin fecha sobre cualquiera de los días de la semana superior.</p>
+            <button
+              type="button"
+              class="btn btn--primary btn--sm"
+              data-cal-add-date="${iso}"
+              data-cal-add-assignee="${escapeHtml(defaultAddAssignee)}"
+            >+ Nueva tarea para este día</button>
+          </div>
+        `
+        : dayItems
+            .map((item) => {
+              const overdue = isOverdue(item);
+              const resolved = item.status === 'resuelto';
+              const subSummary = getSubtaskSummary(item);
+              const subBadge =
+                subSummary.total > 0
+                  ? `<span class="code-chip">${subSummary.done}/${subSummary.total} subtareas</span>`
+                  : '';
+              const assigneeTag =
+                showAssigneeBadge && item.assignee
+                  ? `<span class="code-chip">👤 ${escapeHtml(item.assignee)}</span>`
+                  : '';
+              return `
+                <article
+                  class="cal-agenda-card cal-agenda-card--prio-${escapeHtml(item.priority || 'media')}${overdue ? ' is-overdue' : ''}${resolved ? ' is-resolved' : ''}"
+                  draggable="true"
+                  data-cal-item-id="${escapeHtml(item.id)}"
+                >
+                  <div class="cal-agenda-card__main">
+                    <div class="sheet-task-row__tags">
+                      <span class="code-chip">${escapeHtml(item.code)}</span>
+                      <span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(TYPE_CONFIG[item.type]?.label || item.type)}</span>
+                      <span class="prio-badge prio-badge--${escapeHtml(item.priority)}">${escapeHtml(PRIORITY_CONFIG[item.priority]?.label || item.priority)}</span>
+                      ${overdue ? '<span class="cal-overdue-mini">Vencida</span>' : ''}
+                      ${buildEntityChipHtml(item)}
+                      ${buildAttachmentPillHtml(item)}
+                      ${subBadge}
+                      ${assigneeTag}
+                    </div>
+                    <h4 class="cal-agenda-card__title" data-action="edit" data-id="${escapeHtml(item.id)}" role="button" tabindex="0">
+                      ${escapeHtml(item.title)}
+                    </h4>
+                    ${item.description ? `<p class="cal-agenda-card__desc">${escapeHtml(item.description)}</p>` : ''}
+                  </div>
+                  <div class="cal-agenda-card__controls">
+                    <select class="status-select" data-action="status" data-id="${escapeHtml(item.id)}" aria-label="Estado de ${escapeHtml(item.code)}">
+                      ${buildStatusOptionsHtml(item.status)}
+                    </select>
+                    <button type="button" class="btn btn--secondary btn--sm" data-action="edit" data-id="${escapeHtml(item.id)}">
+                      Abrir tarea →
+                    </button>
+                  </div>
+                </article>
+              `;
+            })
+            .join('');
+
+    bodyHtml = `
+      <div class="cal-day-view">
+        <div class="cal-mini-week-strip" role="navigation" aria-label="Días de la semana">${miniStripHtml}</div>
+        <div class="cal-day-toolbar">
+          <div class="cal-day-toolbar__left">
+            ${isToday ? '<span class="cal-day__today-tag">HOY</span>' : ''}
+            <label class="cal-date-jump">
+              <span>Ir a fecha:</span>
+              <input type="date" class="input input--xs" value="${iso}" data-cal-date-picker="${scope}" aria-label="Seleccionar fecha" />
+            </label>
+          </div>
           <button
             type="button"
-            class="cal-day__add-btn"
+            class="btn btn--emerald-ghost btn--sm"
             data-cal-add-date="${iso}"
             data-cal-add-assignee="${escapeHtml(defaultAddAssignee)}"
-            title="Añadir tarea con fecha fin ${iso}"
-            aria-label="Añadir tarea con fecha fin ${iso}"
-          >+</button>
+          >+ Añadir tarea este día</button>
         </div>
-        <div class="cal-day__items">${pillsHtml}</div>
+        <div class="cal-agenda-list">${agendaCardsHtml}</div>
+      </div>
+    `;
+  } else {
+    // Vista Mensual (Mes)
+    const firstOfMonth = new Date(year, month, 1);
+    const startOffset = (firstOfMonth.getDay() + 6) % 7;
+    const gridStart = new Date(year, month, 1 - startOffset);
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+
+    periodTitle = `${CALENDAR_MONTH_NAMES_ES[month]} ${year}`;
+    const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+    const monthCount = items.filter((i) => String(i.dueDate || '').startsWith(monthPrefix)).length;
+    periodBadge = `${monthCount} ${monthCount === 1 ? 'vencimiento' : 'vencimientos'} este mes`;
+
+    let cellsHtml = '';
+    for (let i = 0; i < totalCells; i += 1) {
+      const cellDate = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+      const iso = formatLocalIsoDate(cellDate);
+      const isOutside = cellDate.getMonth() !== month;
+      const isToday = iso === todayIso;
+      const isWeekend = cellDate.getDay() === 0 || cellDate.getDay() === 6;
+      const dayItems = itemsByDate.get(iso) || [];
+
+      const pillsHtml = dayItems
+        .map((item) => {
+          const overdue = isOverdue(item);
+          const resolved = item.status === 'resuelto';
+          const statusLabel = STATUS_CONFIG[item.status]?.label || item.status;
+          const prioLabel = PRIORITY_CONFIG[item.priority]?.label || item.priority;
+          const entitySuffix = item.entityCode ? ` · Entidad: ${item.entityCode} ${item.entityName || ''}` : '';
+          const tooltip = `${item.code} · ${item.title} (${statusLabel} · Prioridad ${prioLabel}${item.assignee ? ` · ${item.assignee}` : ''}${entitySuffix})`;
+          const initials =
+            showAssigneeBadge && item.assignee
+              ? `<span class="cal-pill__assignee" title="${escapeHtml(item.assignee)}">${escapeHtml(getInitials(item.assignee))}</span>`
+              : '';
+          return `
+            <button
+              type="button"
+              class="cal-task-pill cal-task-pill--prio-${escapeHtml(item.priority || 'media')}${overdue ? ' is-overdue' : ''}${resolved ? ' is-resolved' : ''}"
+              draggable="true"
+              data-cal-item-id="${escapeHtml(item.id)}"
+              data-action="edit"
+              data-id="${escapeHtml(item.id)}"
+              title="${escapeHtml(tooltip)}"
+            >
+              <span class="cal-task-pill__top">
+                <span class="status-dot status-dot--${escapeHtml(item.status)}"></span>
+                <span class="cal-task-pill__code">${escapeHtml(item.code)}</span>
+                ${initials}
+              </span>
+              <span class="cal-task-pill__title">${escapeHtml(item.title)}</span>
+            </button>
+          `;
+        })
+        .join('');
+
+      cellsHtml += `
+        <div
+          class="cal-day${isOutside ? ' is-outside' : ''}${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}"
+          data-cal-drop-date="${iso}"
+          data-cal-scope="${scope}"
+        >
+          <div class="cal-day__head">
+            <button type="button" class="cal-day__num-btn" data-cal-open-day="${iso}" data-cal-scope="${scope}" title="Ver vista diaria del ${iso}">
+              ${cellDate.getDate()}
+            </button>
+            ${isToday ? '<span class="cal-day__today-tag">Hoy</span>' : ''}
+            <button
+              type="button"
+              class="cal-day__add-btn"
+              data-cal-add-date="${iso}"
+              data-cal-add-assignee="${escapeHtml(defaultAddAssignee)}"
+              title="Añadir tarea con fecha fin ${iso}"
+              aria-label="Añadir tarea con fecha fin ${iso}"
+            >+</button>
+          </div>
+          <div class="cal-day__items">${pillsHtml}</div>
+        </div>
+      `;
+    }
+
+    bodyHtml = `
+      <div class="cal-weekdays" aria-hidden="true">
+        ${CALENDAR_WEEKDAYS_ES.map((d) => `<div class="cal-weekday">${d}</div>`).join('')}
+      </div>
+      <div class="cal-grid">
+        ${cellsHtml}
       </div>
     `;
   }
-
-  const undatedHtml =
-    undatedItems.length > 0
-      ? `
-        <div class="cal-undated">
-          <div class="cal-undated__head">
-            <span class="cal-undated__title">Tareas sin fecha fin (${undatedItems.length})</span>
-            <span class="cal-undated__hint">Arrastra cualquiera sobre un día del calendario para asignarle fecha fin en Supabase.</span>
-          </div>
-          <div class="cal-undated__list">
-            ${undatedItems
-              .map(
-                (item) => `
-                  <button
-                    type="button"
-                    class="cal-task-pill cal-task-pill--undated cal-task-pill--prio-${escapeHtml(item.priority || 'media')}${item.status === 'resuelto' ? ' is-resolved' : ''}"
-                    draggable="true"
-                    data-cal-item-id="${escapeHtml(item.id)}"
-                    data-action="edit"
-                    data-id="${escapeHtml(item.id)}"
-                    title="Haz clic para editar o arrastra sobre un día del calendario"
-                  >
-                    <span class="status-dot status-dot--${escapeHtml(item.status)}"></span>
-                    <span class="cal-task-pill__code">${escapeHtml(item.code)}</span>
-                    <span class="cal-task-pill__title">${escapeHtml(item.title)}</span>
-                  </button>
-                `
-              )
-              .join('')}
-          </div>
-        </div>
-      `
-      : '';
 
   const exportMemberBtn =
     scope === 'member'
       ? `<button type="button" class="btn btn--secondary btn--xs" data-cal-export-member="${escapeHtml(assigneeName || '')}" title="Descargar .ics de este miembro">↓ .ics</button>`
       : '';
 
+  const prevLabel = safeMode === 'day' ? 'Día anterior' : safeMode === 'workweek' ? 'Semana anterior' : 'Mes anterior';
+  const nextLabel = safeMode === 'day' ? 'Día siguiente' : safeMode === 'workweek' ? 'Semana siguiente' : 'Mes siguiente';
+
   return `
-    <div class="cal-shell" data-cal-root="${scope}">
+    <div class="cal-shell" data-cal-root="${scope}" data-cal-mode-active="${safeMode}">
       <div class="cal-header">
         <div class="cal-header__nav">
-          <button type="button" class="icon-btn" data-cal-nav="prev" data-cal-scope="${scope}" title="Mes anterior" aria-label="Mes anterior">
+          <button type="button" class="icon-btn" data-cal-nav="prev" data-cal-scope="${scope}" title="${prevLabel}" aria-label="${prevLabel}">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
           </button>
-          <h3 class="cal-header__month">${escapeHtml(monthLabel)}</h3>
-          <button type="button" class="icon-btn" data-cal-nav="next" data-cal-scope="${scope}" title="Mes siguiente" aria-label="Mes siguiente">
+          <h3 class="cal-header__month">${escapeHtml(periodTitle)}</h3>
+          <button type="button" class="icon-btn" data-cal-nav="next" data-cal-scope="${scope}" title="${nextLabel}" aria-label="${nextLabel}">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </button>
           <button type="button" class="btn btn--secondary btn--xs" data-cal-nav="today" data-cal-scope="${scope}">Hoy</button>
-          <span class="cal-header__badge">${monthCount} ${monthCount === 1 ? 'vencimiento' : 'vencimientos'} este mes</span>
+          <span class="cal-header__badge">${escapeHtml(periodBadge)}</span>
         </div>
-        <div class="cal-header__legend">
-          <span class="cal-legend-item"><span class="status-dot status-dot--pendiente"></span>Pendiente</span>
-          <span class="cal-legend-item"><span class="status-dot status-dot--en_progreso"></span>En curso</span>
-          <span class="cal-legend-item"><span class="status-dot status-dot--en_revision"></span>Revisión</span>
-          <span class="cal-legend-item"><span class="status-dot status-dot--resuelto"></span>Resuelto</span>
-          <span class="cal-legend-item cal-legend-item--overdue">Vencida</span>
+
+        <div class="cal-header__right">
+          <div class="view-switch cal-mode-switch" role="group" aria-label="Formato del calendario">
+            <button type="button" class="view-switch__btn${safeMode === 'month' ? ' is-active' : ''}" data-cal-mode="month" data-cal-scope="${scope}" aria-pressed="${safeMode === 'month'}">Mes</button>
+            <button type="button" class="view-switch__btn${safeMode === 'workweek' ? ' is-active' : ''}" data-cal-mode="workweek" data-cal-scope="${scope}" aria-pressed="${safeMode === 'workweek'}" title="Semana laborable (Lunes a Viernes)">L–V</button>
+            <button type="button" class="view-switch__btn${safeMode === 'day' ? ' is-active' : ''}" data-cal-mode="day" data-cal-scope="${scope}" aria-pressed="${safeMode === 'day'}">Día</button>
+          </div>
           ${exportMemberBtn}
         </div>
       </div>
 
-      <div class="cal-weekdays" aria-hidden="true">
-        ${CALENDAR_WEEKDAYS_ES.map((d) => `<div class="cal-weekday">${d}</div>`).join('')}
+      <div class="cal-header__legend cal-legend-bar">
+        <span class="cal-legend-item"><span class="status-dot status-dot--pendiente"></span>Pendiente</span>
+        <span class="cal-legend-item"><span class="status-dot status-dot--en_progreso"></span>En curso</span>
+        <span class="cal-legend-item"><span class="status-dot status-dot--en_revision"></span>Revisión</span>
+        <span class="cal-legend-item"><span class="status-dot status-dot--resuelto"></span>Resuelto</span>
+        <span class="cal-legend-item cal-legend-item--overdue">Vencida</span>
       </div>
 
-      <div class="cal-grid">
-        ${cellsHtml}
-      </div>
+      ${bodyHtml}
 
-      ${undatedHtml}
+      ${buildCalendarUndatedHtml(undatedItems)}
     </div>
   `;
 }
@@ -3299,9 +3622,9 @@ function renderCalendarSection() {
 
   const filteredItems = getCalendarScopedItems();
   if (dom.calendarBoardContainer) {
-    dom.calendarBoardContainer.innerHTML = buildMonthlyCalendarHtml({
-      year: state.calendarYear,
-      month: state.calendarMonth,
+    dom.calendarBoardContainer.innerHTML = buildCalendarHtml({
+      focusDateIso: state.calendarFocusDate,
+      mode: state.calendarMode,
       items: filteredItems,
       assigneeName: selectedMember,
       scope: 'main',
@@ -4635,9 +4958,9 @@ function renderMemberDetailModalContent(memberName) {
   });
 
   if (state.memberDetailView === 'calendar') {
-    dom.memberDetailList.innerHTML = buildMonthlyCalendarHtml({
-      year: state.memberCalendarYear,
-      month: state.memberCalendarMonth,
+    dom.memberDetailList.innerHTML = buildCalendarHtml({
+      focusDateIso: state.memberCalendarFocusDate,
+      mode: state.memberCalendarMode,
       items: visibleItems,
       assigneeName: profile.name,
       scope: 'member',
@@ -5639,15 +5962,29 @@ function bindEvents() {
     });
   }
 
-  // Navegación, alta rápida por fecha, exportación y Drag & Drop de vencimientos en Supabase
+  // Navegación, cambio de vista (Mes / L-V / Día), alta rápida, exportación y Drag & Drop en Supabase
   [dom.calendarBoardContainer, dom.memberDetailList].filter(Boolean).forEach((calHost) => {
     calHost.addEventListener('click', (event) => {
+      const modeBtn = event.target.closest('[data-cal-mode]');
+      if (modeBtn) {
+        const scope = modeBtn.dataset.calScope || 'main';
+        setCalendarMode(scope, modeBtn.dataset.calMode);
+        return;
+      }
+
+      const openDayBtn = event.target.closest('[data-cal-open-day]');
+      if (openDayBtn) {
+        const scope = openDayBtn.dataset.calScope || 'main';
+        setCalendarFocusDate(scope, openDayBtn.dataset.calOpenDay, 'day');
+        return;
+      }
+
       const navBtn = event.target.closest('[data-cal-nav]');
       if (navBtn) {
         const scope = navBtn.dataset.calScope || 'main';
         const dir = navBtn.dataset.calNav;
-        if (dir === 'prev') shiftCalendarMonth(scope, -1);
-        else if (dir === 'next') shiftCalendarMonth(scope, 1);
+        if (dir === 'prev') shiftCalendarPeriod(scope, -1);
+        else if (dir === 'next') shiftCalendarPeriod(scope, 1);
         else if (dir === 'today') jumpCalendarToToday(scope);
         return;
       }
@@ -5670,26 +6007,33 @@ function bindEvents() {
       }
     });
 
+    calHost.addEventListener('change', (event) => {
+      const picker = event.target.closest('[data-cal-date-picker]');
+      if (!picker || !picker.value) return;
+      const scope = picker.dataset.calDatePicker || 'main';
+      setCalendarFocusDate(scope, picker.value, 'day');
+    });
+
     calHost.addEventListener('dragstart', (event) => {
-      const pill = event.target.closest('.cal-task-pill[data-cal-item-id]');
-      if (!pill) return;
-      state.draggedItemId = pill.dataset.calItemId;
-      pill.classList.add('is-dragging');
+      const draggableItem = event.target.closest('[data-cal-item-id]');
+      if (!draggableItem) return;
+      state.draggedItemId = draggableItem.dataset.calItemId;
+      draggableItem.classList.add('is-dragging');
       if (event.dataTransfer) {
         event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', pill.dataset.calItemId);
+        event.dataTransfer.setData('text/plain', draggableItem.dataset.calItemId);
       }
     });
 
     calHost.addEventListener('dragend', (event) => {
-      const pill = event.target.closest('.cal-task-pill[data-cal-item-id]');
-      if (pill) pill.classList.remove('is-dragging');
+      const draggableItem = event.target.closest('[data-cal-item-id]');
+      if (draggableItem) draggableItem.classList.remove('is-dragging');
       calHost.querySelectorAll('.cal-day.is-drag-over').forEach((cell) => cell.classList.remove('is-drag-over'));
       state.draggedItemId = null;
     });
 
     calHost.addEventListener('dragover', (event) => {
-      const dayCell = event.target.closest('.cal-day[data-cal-drop-date]');
+      const dayCell = event.target.closest('[data-cal-drop-date]');
       if (!dayCell || !state.draggedItemId) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
@@ -5697,7 +6041,7 @@ function bindEvents() {
     });
 
     calHost.addEventListener('dragleave', (event) => {
-      const dayCell = event.target.closest('.cal-day[data-cal-drop-date]');
+      const dayCell = event.target.closest('[data-cal-drop-date]');
       if (!dayCell) return;
       if (!dayCell.contains(event.relatedTarget)) {
         dayCell.classList.remove('is-drag-over');
@@ -5705,7 +6049,7 @@ function bindEvents() {
     });
 
     calHost.addEventListener('drop', async (event) => {
-      const dayCell = event.target.closest('.cal-day[data-cal-drop-date]');
+      const dayCell = event.target.closest('[data-cal-drop-date]');
       if (!dayCell) return;
       event.preventDefault();
       dayCell.classList.remove('is-drag-over');

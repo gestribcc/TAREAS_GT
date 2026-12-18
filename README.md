@@ -13,6 +13,7 @@ Aplicación web estática (*zero-build*, HTML5 + CSS Vanilla + ES Modules) con *
 - **Calendario individual de tareas por fecha fin (`Calendario` y Ficha del miembro)**:
   - **Nueva pestaña lateral `Calendario`**: detecta automáticamente al miembro conectado (por su correo de sesión en Supabase) para abrir su calendario personal, con selector para consultar el calendario de cualquier compañero o la vista conjunta del equipo.
   - **Acceso directo desde `Equipo`**: cada tarjeta de miembro incluye un botón **📅 Calendario** y su ficha individual incorpora la vista **Calendario** junto a *Lista* y *Kanban*.
+  - **3 formatos de calendario (`Mes`, `L–V` y `Día`)**: vista mensual completa, **semana laborable de Lunes a Viernes (`L–V`)** en 5 columnas con tarjetas detalladas y selector de estado directo, y **vista diaria (`Día`)** con franja semanal navegable y selector rápido de fecha.
   - **Interactivo y sincronizado con Supabase**: muestra cada tarea en su fecha fin (`due_date`), permite **reprogramar arrastrando** una tarea a otro día (incluidas tareas sin fecha fin) guardando el cambio directamente en `public.items` en Supabase, añadir nuevas tareas desde cualquier día (`+`) y exportar a **`.ics`** (Outlook / Google Calendar).
 
 ## Estructura del proyecto
