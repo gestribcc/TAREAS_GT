@@ -1,0 +1,2032 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="esmeralda-nordica">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TeamFlow · Gestión de Tareas, Incidencias y Equipo</title>
+  <meta
+    name="description"
+    content="Aplicación web estática de gestión de tareas, incidencias y fichas por miembro del equipo con panel lateral, tablero Kanban híbrido y persistencia asíncrona desacoplada."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090E0C'/%3E%3Crect x='6' y='6' width='8' height='11' rx='1.5' fill='none' stroke='%231ED760' stroke-width='2.2'/%3E%3Crect x='18' y='6' width='8' height='6' rx='1.5' fill='none' stroke='%231ED760' stroke-width='2.2'/%3E%3Crect x='18' y='16' width='8' height='10' rx='1.5' fill='none' stroke='%231ED760' stroke-width='2.2'/%3E%3Crect x='6' y='21' width='8' height='5' rx='1.5' fill='none' stroke='%231ED760' stroke-width='2.2'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-layout" id="appLayout">
+    <!-- Overlay móvil para sidebar -->
+    <div class="sidebar-overlay" id="sidebarOverlay" hidden></div>
+
+    <!-- Panel lateral izquierdo -->
+    <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
+      <div class="sidebar__brand">
+        <div class="sidebar__logo-row">
+          <div class="sidebar__wordmark" id="sidebarWorkspaceName">TEAMFLOW</div>
+          <button type="button" class="icon-btn sidebar__close-mobile" id="btnCloseSidebar" aria-label="Cerrar menú lateral">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <p class="sidebar__tagline" id="sidebarWorkspaceTagline">GESTIÓN OPERATIVA DE EQUIPO</p>
+      </div>
+
+      <nav class="sidebar__nav">
+        <div class="nav-group">
+          <div class="nav-group__label">EXPLORAR</div>
+          <button type="button" class="nav-item is-active" data-section="resumen" id="navResumen" aria-current="page">
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+              </svg>
+              <span>Resumen</span>
+            </span>
+            <span class="nav-item__count" id="navCountResumen">0</span>
+          </button>
+
+          <button type="button" class="nav-item" data-section="tablero" id="navTablero">
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
+                <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+                <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
+                <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+              </svg>
+              <span>Tablero</span>
+            </span>
+          </button>
+
+          <button type="button" class="nav-item" data-section="tareas" id="navTareas">
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 11l3 3L22 4"></path>
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+              </svg>
+              <span>Tareas</span>
+            </span>
+            <span class="nav-item__count" id="navCountTareas">0</span>
+          </button>
+
+          <button type="button" class="nav-item" data-section="incidencias" id="navIncidencias">
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 2l1.88 1.88"></path>
+                <path d="M14.12 3.88L16 2"></path>
+                <path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"></path>
+                <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6z"></path>
+                <path d="M12 20v-9"></path>
+                <path d="M6 13H2"></path>
+                <path d="M22 13h-4"></path>
+              </svg>
+              <span>Incidencias</span>
+            </span>
+            <span class="nav-item__count nav-item__count--alert" id="navCountIncidencias">0</span>
+          </button>
+
+          <button type="button" class="nav-item" data-section="notas" id="navNotas">
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3z"></path>
+                <polyline points="14 3 14 9 21 9"></polyline>
+                <line x1="7" y1="13" x2="15" y2="13"></line>
+                <line x1="7" y1="17" x2="12" y2="17"></line>
+              </svg>
+              <span>Notas</span>
+            </span>
+            <span class="nav-item__count" id="navCountNotas">0</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group__label">ORGANIZACIÓN</div>
+          <button type="button" class="nav-item" data-section="equipo" id="navEquipo">
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+              </svg>
+              <span>Equipo</span>
+            </span>
+            <span class="nav-item__count" id="navCountEquipo">0</span>
+          </button>
+
+          <button type="button" class="nav-item" data-section="colaboradores" id="navColaboradores">
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="8" r="4"></circle>
+                <path d="M20 21a8 8 0 1 0-16 0"></path>
+                <path d="M16 3.5l2 2 3-3"></path>
+              </svg>
+              <span>Colaboradores</span>
+            </span>
+            <span class="nav-item__count" id="navCountColaboradores">0</span>
+          </button>
+
+          <button type="button" class="nav-item" data-section="entidades" id="navEntidades">
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="3" y1="22" x2="21" y2="22"></line>
+                <line x1="6" y1="18" x2="6" y2="11"></line>
+                <line x1="10" y1="18" x2="10" y2="11"></line>
+                <line x1="14" y1="18" x2="14" y2="11"></line>
+                <line x1="18" y1="18" x2="18" y2="11"></line>
+                <polygon points="12 2 20 7 4 7"></polygon>
+              </svg>
+              <span>Entidades</span>
+            </span>
+            <span class="nav-item__count" id="navCountEntidades">0</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group__label">SISTEMA</div>
+          <button type="button" class="nav-item" data-section="configuracion" id="navConfiguracion">
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+              <span>Configuración</span>
+            </span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar__footer">
+        <div class="sidebar-theme-box" role="group" aria-label="Selector rápido de tema">
+          <div class="sidebar-theme-box__head">
+            <span class="sidebar-theme-box__label">Tema</span>
+            <span class="sidebar-theme-box__active" id="sidebarThemeName">Esmeralda Nórdica</span>
+          </div>
+          <div class="theme-pills" id="sidebarThemePills">
+            <button type="button" class="theme-swatch-btn is-active" data-theme-select="esmeralda-nordica" title="Esmeralda Nórdica (Claro limpio)" aria-label="Tema Esmeralda Nórdica" aria-pressed="true">
+              <span class="theme-swatch-dot" style="background:#F4F7F5"></span>
+              <span class="theme-swatch-dot theme-swatch-dot--accent" style="background:#059669"></span>
+            </button>
+            <button type="button" class="theme-swatch-btn" data-theme-select="pizarra-suave" title="Pizarra Suave (Tono medio)" aria-label="Tema Pizarra Suave" aria-pressed="false">
+              <span class="theme-swatch-dot" style="background:#1E2633"></span>
+              <span class="theme-swatch-dot theme-swatch-dot--accent" style="background:#38BDF8"></span>
+            </button>
+            <button type="button" class="theme-swatch-btn" data-theme-select="arena-editorial" title="Arena Editorial (Azul Real, Océano y Arena)" aria-label="Tema Arena Editorial" aria-pressed="false">
+              <span class="theme-swatch-dot" style="background:#234DA6"></span>
+              <span class="theme-swatch-dot theme-swatch-dot--accent" style="background:#EDE7DB"></span>
+            </button>
+            <button type="button" class="theme-swatch-btn" data-theme-select="obsidiana" title="Obsidiana (Oscuro suavizado)" aria-label="Tema Obsidiana" aria-pressed="false">
+              <span class="theme-swatch-dot" style="background:#1C2621"></span>
+              <span class="theme-swatch-dot theme-swatch-dot--accent" style="background:#22DE68"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="local-status-card">
+          <div class="local-status-card__title">
+            <span class="local-status-card__dot" aria-hidden="true"></span>
+            <span id="authStatusLabel">Conectado a Supabase</span>
+          </div>
+          <p class="local-status-card__desc" id="authUserEmail">
+            Sincronización en la nube activa.
+          </p>
+          <button type="button" id="btnLogoutSupabase" class="btn btn--secondary btn--sm" style="width:100%; margin-top:8px;" hidden>
+            Cerrar sesión
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Espacio de trabajo principal -->
+    <div class="workspace">
+      <header class="page-header" role="banner">
+        <div class="page-header__left">
+          <button type="button" class="icon-btn mobile-menu-btn" id="btnOpenSidebar" aria-label="Abrir navegación">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <div>
+            <p class="page-header__eyebrow" id="pageEyebrow">ESPACIO OPERATIVO · PANEL DE CONTROL</p>
+            <h1 class="page-header__title" id="pageTitle">Resumen del equipo</h1>
+            <p class="page-header__subtitle" id="pageSubtitle">
+              Indicadores agregados en tiempo real, evolución de tareas e incidencias por fase y accesos rápidos.
+            </p>
+          </div>
+        </div>
+
+        <div class="page-header__actions">
+          <button type="button" id="btnQuickImport" class="btn btn--emerald-ghost" title="Importar copia JSON">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            <span>Importar JSON</span>
+          </button>
+          <input type="file" id="importFileInput" accept="application/json,.json" hidden />
+
+          <button type="button" id="btnQuickExport" class="btn btn--emerald-ghost" title="Exportar registros a JSON">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Exportar JSON</span>
+          </button>
+
+          <button type="button" id="btnNewItem" class="btn btn--primary">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span id="btnNewItemLabel">Nuevo registro</span>
+            <kbd class="kbd" aria-hidden="true">N</kbd>
+          </button>
+        </div>
+      </header>
+
+      <main class="main" id="mainContent">
+        <!-- ================================================================
+             SECCIÓN RESUMEN (Panel de estadísticas agregadas y gráfica de líneas)
+             ================================================================ -->
+        <section id="sectionResumen" class="section-stack" aria-label="Panel de estadísticas y evolución">
+          <!-- KPIs agregados -->
+          <div class="metrics metrics--4" aria-label="Estadísticas agregadas">
+            <article class="metric-card">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Total de registros</span>
+                <span class="metric-card__icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                    <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                  </svg>
+                </span>
+              </div>
+              <div class="metric-card__value" id="dashTotal">0</div>
+              <p class="metric-card__meta" id="dashTotalMeta">0 tareas · 0 incidencias</p>
+            </article>
+
+            <article class="metric-card metric-card--critical" id="dashCriticalCard">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Incidencias críticas abiertas</span>
+                <span class="metric-card__icon metric-card__icon--critical" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                  </svg>
+                </span>
+              </div>
+              <div class="metric-card__value" id="dashCritical">0</div>
+              <p class="metric-card__meta" id="dashCriticalMeta">0 vencidas en total</p>
+            </article>
+
+            <article class="metric-card">
+              <div class="metric-card__head">
+                <span class="metric-card__label">En progreso / Revisión</span>
+                <span class="metric-card__icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <polyline points="12 7 12 12 15 14"></polyline>
+                  </svg>
+                </span>
+              </div>
+              <div class="metric-card__value" id="dashActive">0</div>
+              <p class="metric-card__meta" id="dashActiveMeta">0 en curso · 0 en revisión</p>
+            </article>
+
+            <article class="metric-card">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Tasa de resolución</span>
+                <span class="metric-card__percent" id="dashResolutionPct">0%</span>
+              </div>
+              <div class="metric-card__value" id="dashCompleted">0</div>
+              <div class="progress-bar" role="progressbar" aria-label="Porcentaje resuelto" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="dashProgressBar">
+                <div class="progress-bar__fill" id="dashProgressFill" style="width: 0%"></div>
+              </div>
+              <p class="metric-card__meta" id="dashSubtasksMeta">0/0 subtareas completadas</p>
+            </article>
+          </div>
+
+          <!-- Botones de acción rápida -->
+          <div class="quick-actions-bar" role="group" aria-label="Accesos y acciones rápidas">
+            <button type="button" class="btn btn--emerald-ghost" id="btnDashNewTask">+ Nueva tarea</button>
+            <button type="button" class="btn btn--secondary" id="btnDashNewBug">+ Nueva incidencia</button>
+            <button type="button" class="btn btn--secondary" data-jump-section="tablero" id="btnDashOpenBoard">
+              Abrir tablero Kanban →
+            </button>
+            <button type="button" class="btn btn--secondary" data-jump-section="equipo" id="btnDashOpenTeam">
+              Ver fichas del equipo →
+            </button>
+            <button type="button" class="btn btn--secondary" data-jump-section="notas" id="btnDashOpenNotes">
+              Notas Post-it →
+            </button>
+            <button type="button" class="btn btn--ghost" data-jump-section="colaboradores" id="btnDashOpenCollab">
+              Colaboradores
+            </button>
+          </div>
+
+          <!-- Gráfica principal de líneas: Evolución por fases -->
+          <article class="panel-card chart-card">
+            <header class="panel-card__header">
+              <div>
+                <h2 class="panel-card__title">Evolución por fases</h2>
+                <p class="panel-card__subtitle">
+                  Seguimiento diario de tareas e incidencias en Pendiente, En progreso, En revisión y Resuelto.
+                </p>
+              </div>
+              <div class="chart-controls">
+                <div class="view-switch" role="group" aria-label="Filtrar serie por tipo" id="chartTypeSwitch">
+                  <button type="button" class="view-switch__btn is-active" data-chart-type="all">Todos</button>
+                  <button type="button" class="view-switch__btn" data-chart-type="tarea">Tareas</button>
+                  <button type="button" class="view-switch__btn" data-chart-type="incidencia">Incidencias</button>
+                </div>
+                <div class="view-switch" role="group" aria-label="Rango temporal" id="chartRangeSwitch">
+                  <button type="button" class="view-switch__btn" data-chart-range="7">7D</button>
+                  <button type="button" class="view-switch__btn is-active" data-chart-range="14">14D</button>
+                  <button type="button" class="view-switch__btn" data-chart-range="30">30D</button>
+                </div>
+              </div>
+            </header>
+
+            <div class="chart-legend" id="chartPhaseLegend" role="group" aria-label="Alternar líneas por fase">
+              <button type="button" class="legend-toggle is-active" data-chart-phase="pendiente">
+                <span class="status-dot status-dot--pendiente"></span>
+                <span>Pendiente</span>
+                <strong id="legendCount-pendiente">0</strong>
+              </button>
+              <button type="button" class="legend-toggle is-active" data-chart-phase="en_progreso">
+                <span class="status-dot status-dot--en_progreso"></span>
+                <span>En progreso</span>
+                <strong id="legendCount-en_progreso">0</strong>
+              </button>
+              <button type="button" class="legend-toggle is-active" data-chart-phase="en_revision">
+                <span class="status-dot status-dot--en_revision"></span>
+                <span>En revisión</span>
+                <strong id="legendCount-en_revision">0</strong>
+              </button>
+              <button type="button" class="legend-toggle is-active" data-chart-phase="resuelto">
+                <span class="status-dot status-dot--resuelto"></span>
+                <span>Resuelto</span>
+                <strong id="legendCount-resuelto">0</strong>
+              </button>
+            </div>
+
+            <div class="chart-stage" id="phaseLineChartWrap">
+              <div class="chart-tooltip" id="chartTooltip" hidden></div>
+            </div>
+          </article>
+
+          <!-- Fila inferior de estadísticas agregadas -->
+          <div class="analytics-grid">
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Distribución por fase y prioridad</h2>
+                  <p class="panel-card__subtitle">Pulsa cualquier prioridad para abrir el tablero filtrado.</p>
+                </div>
+                <button type="button" class="btn btn--ghost btn--sm" data-jump-section="tablero">Ver tablero →</button>
+              </header>
+              <div class="panel-card__body analytics-body">
+                <div class="phase-bars-list" id="dashPhaseBars"></div>
+                <div class="priority-chip-grid" id="dashPriorityPills"></div>
+              </div>
+            </article>
+
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Atención prioritaria y carga</h2>
+                  <p class="panel-card__subtitle">Incidencias críticas, fechas vencidas y distribución por persona.</p>
+                </div>
+                <button type="button" class="btn btn--ghost btn--sm" data-jump-section="incidencias">Ver incidencias →</button>
+              </header>
+              <div class="panel-card__body analytics-body">
+                <div class="urgent-list" id="dashUrgentList"></div>
+                <div class="dash-workload-block">
+                  <div class="dash-workload-block__head">
+                    <span class="subtask-tree__label">Carga activa por miembro</span>
+                    <button type="button" class="link-btn" data-jump-section="equipo">Ver todas las fichas</button>
+                  </div>
+                  <div class="dash-workload-list" id="dashTopLoad"></div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             SECCIÓN TABLERO (Tablero general / Tareas / Incidencias)
+             ================================================================ -->
+        <div id="sectionBoard" class="section-stack" hidden>
+          <!-- Métricas superiores en tiempo real -->
+          <section class="metrics" aria-label="Resumen de métricas en tiempo real">
+            <article class="metric-card" id="metricTotalCard">
+              <div class="metric-card__head">
+                <span class="metric-card__label" id="metricTotalLabel">Total de registros</span>
+                <span class="metric-card__icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <polyline points="12 7 12 12 15 14"></polyline>
+                  </svg>
+                </span>
+              </div>
+              <div class="metric-card__value" id="metricTotal">0</div>
+              <p class="metric-card__meta" id="metricTotalMeta">0 tareas · 0 incidencias</p>
+            </article>
+
+            <article class="metric-card metric-card--critical" id="metricCriticalCard">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Incidencias críticas abiertas</span>
+                <span class="metric-card__icon metric-card__icon--critical" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                    <line x1="12" y1="9" x2="12" y2="13"></line>
+                    <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                  </svg>
+                </span>
+              </div>
+              <div class="metric-card__value" id="metricCritical">0</div>
+              <p class="metric-card__meta" id="metricCriticalMeta">Sin alertas críticas activas</p>
+            </article>
+
+            <article class="metric-card metric-card--completed" id="metricCompletedCard">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Completadas</span>
+                <span class="metric-card__percent" id="metricCompletedPct">0%</span>
+              </div>
+              <div class="metric-card__value" id="metricCompleted">0</div>
+              <div class="progress-bar" role="progressbar" aria-label="Porcentaje completado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="metricProgressBar">
+                <div class="progress-bar__fill" id="metricProgressFill" style="width: 0%"></div>
+              </div>
+            </article>
+          </section>
+
+          <!-- Barra de búsqueda, filtros y cambio de vista -->
+          <section class="toolbar" aria-label="Búsqueda y filtros">
+            <div class="search-field">
+              <svg class="search-field__icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                id="searchInput"
+                class="search-field__input"
+                placeholder="Buscar por título, código, entidad o responsable..."
+                aria-label="Buscar registros"
+                autocomplete="off"
+              />
+              <kbd class="kbd search-field__kbd" aria-hidden="true">/</kbd>
+            </div>
+
+            <div class="filters">
+              <div class="filter-group" id="filterTypeGroup">
+                <label for="filterType" class="sr-only">Filtrar por tipo</label>
+                <select id="filterType" class="select">
+                  <option value="all">Tipo: Todos</option>
+                  <option value="tarea">Tarea</option>
+                  <option value="incidencia">Incidencia (Bug)</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filterAssignee" class="sr-only">Filtrar por responsable</label>
+                <select id="filterAssignee" class="select">
+                  <option value="all">Responsable: Todos</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filterEntity" class="sr-only">Filtrar por entidad</label>
+                <select id="filterEntity" class="select">
+                  <option value="all">Entidad: Todas</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filterPriority" class="sr-only">Filtrar por prioridad</label>
+                <select id="filterPriority" class="select">
+                  <option value="all">Prioridad: Todas</option>
+                  <option value="critica">Crítica</option>
+                  <option value="alta">Alta</option>
+                  <option value="media">Media</option>
+                  <option value="baja">Baja</option>
+                </select>
+              </div>
+
+              <button type="button" id="btnClearFilters" class="btn btn--ghost btn--sm" hidden>
+                Limpiar
+              </button>
+            </div>
+
+            <div class="toolbar__right">
+              <div class="toolbar__status" id="resultsCounter" aria-live="polite">
+                Mostrando 0 de 0
+              </div>
+
+              <div class="view-switch" role="group" aria-label="Cambiar vista">
+                <button
+                  type="button"
+                  id="btnViewKanban"
+                  class="view-switch__btn is-active"
+                  data-view="kanban"
+                  aria-pressed="true"
+                >
+                  Kanban
+                </button>
+                <button
+                  type="button"
+                  id="btnViewList"
+                  class="view-switch__btn"
+                  data-view="list"
+                  aria-pressed="false"
+                >
+                  Lista
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Accesos rápidos por estado (Tablero, Tareas e Incidencias) -->
+          <section class="status-filter-bar" id="statusQuickFilterBar" aria-label="Filtrar por estado">
+            <div class="view-switch status-filter-switch" role="group" aria-label="Accesos rápidos por estado">
+              <button type="button" class="view-switch__btn status-filter-btn is-active" data-status-filter="all" aria-pressed="true">
+                <span>Todos</span>
+                <span class="status-filter-btn__count" id="statusFilterCountAll">0</span>
+              </button>
+              <button type="button" class="view-switch__btn status-filter-btn" data-status-filter="pendiente" aria-pressed="false">
+                <span class="status-dot status-dot--pendiente" aria-hidden="true"></span>
+                <span>Pendiente</span>
+                <span class="status-filter-btn__count" id="statusFilterCountPendiente">0</span>
+              </button>
+              <button type="button" class="view-switch__btn status-filter-btn" data-status-filter="en_progreso" aria-pressed="false">
+                <span class="status-dot status-dot--en_progreso" aria-hidden="true"></span>
+                <span>En progreso</span>
+                <span class="status-filter-btn__count" id="statusFilterCountEnProgreso">0</span>
+              </button>
+              <button type="button" class="view-switch__btn status-filter-btn" data-status-filter="en_revision" aria-pressed="false">
+                <span class="status-dot status-dot--en_revision" aria-hidden="true"></span>
+                <span>En revisión</span>
+                <span class="status-filter-btn__count" id="statusFilterCountEnRevision">0</span>
+              </button>
+              <button type="button" class="view-switch__btn status-filter-btn" data-status-filter="resuelto" aria-pressed="false">
+                <span class="status-dot status-dot--resuelto" aria-hidden="true"></span>
+                <span>Resuelto</span>
+                <span class="status-filter-btn__count" id="statusFilterCountResuelto">0</span>
+              </button>
+            </div>
+            <span class="status-filter-bar__hint" id="statusFilterHint">Pulsa un estado para desplegar su lista filtrada</span>
+          </section>
+
+          <!-- Tablero Kanban -->
+          <section class="kanban-board" id="kanbanBoard" aria-label="Tablero Kanban por estado">
+            <div class="kanban-column" data-status="pendiente">
+              <header class="kanban-column__header">
+                <div class="kanban-column__title-wrap">
+                  <span class="status-dot status-dot--pendiente" aria-hidden="true"></span>
+                  <h2 class="kanban-column__title">Pendiente</h2>
+                  <span class="kanban-column__count" id="count-pendiente">0</span>
+                </div>
+                <button type="button" class="icon-btn icon-btn--subtle" data-quick-add="pendiente" aria-label="Crear en Pendiente" title="Añadir en Pendiente">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+              </header>
+              <div class="kanban-column__body" id="col-pendiente" data-dropzone="pendiente"></div>
+            </div>
+
+            <div class="kanban-column" data-status="en_progreso">
+              <header class="kanban-column__header">
+                <div class="kanban-column__title-wrap">
+                  <span class="status-dot status-dot--en_progreso" aria-hidden="true"></span>
+                  <h2 class="kanban-column__title">En progreso</h2>
+                  <span class="kanban-column__count" id="count-en_progreso">0</span>
+                </div>
+                <button type="button" class="icon-btn icon-btn--subtle" data-quick-add="en_progreso" aria-label="Crear en En progreso" title="Añadir en En progreso">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+              </header>
+              <div class="kanban-column__body" id="col-en_progreso" data-dropzone="en_progreso"></div>
+            </div>
+
+            <div class="kanban-column" data-status="en_revision">
+              <header class="kanban-column__header">
+                <div class="kanban-column__title-wrap">
+                  <span class="status-dot status-dot--en_revision" aria-hidden="true"></span>
+                  <h2 class="kanban-column__title">En revisión</h2>
+                  <span class="kanban-column__count" id="count-en_revision">0</span>
+                </div>
+                <button type="button" class="icon-btn icon-btn--subtle" data-quick-add="en_revision" aria-label="Crear en En revisión" title="Añadir en En revisión">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+              </header>
+              <div class="kanban-column__body" id="col-en_revision" data-dropzone="en_revision"></div>
+            </div>
+
+            <div class="kanban-column" data-status="resuelto">
+              <header class="kanban-column__header">
+                <div class="kanban-column__title-wrap">
+                  <span class="status-dot status-dot--resuelto" aria-hidden="true"></span>
+                  <h2 class="kanban-column__title">Resuelto</h2>
+                  <span class="kanban-column__count" id="count-resuelto">0</span>
+                </div>
+                <button type="button" class="icon-btn icon-btn--subtle" data-quick-add="resuelto" aria-label="Crear en Resuelto" title="Añadir en Resuelto">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                  </svg>
+                </button>
+              </header>
+              <div class="kanban-column__body" id="col-resuelto" data-dropzone="resuelto"></div>
+            </div>
+          </section>
+
+          <!-- Vista Lista -->
+          <section class="list-view" id="listView" aria-label="Vista tabular de registros" hidden>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Código</th>
+                    <th>Tipo</th>
+                    <th>Título y descripción</th>
+                    <th>Entidad</th>
+                    <th>Prioridad</th>
+                    <th>Responsable</th>
+                    <th>Fecha límite</th>
+                    <th>Estado</th>
+                    <th class="col-actions">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="listTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- ================================================================
+             SECCIÓN EQUIPO (Fichas individuales con tareas por miembro)
+             ================================================================ -->
+        <section id="sectionEquipo" class="section-stack" aria-label="Fichas del equipo" hidden>
+          <!-- Mapa interactivo del organigrama del Servicio -->
+          <div class="panel-card org-tree-card" id="orgHierarchyBanner" aria-label="Organigrama del servicio"></div>
+
+          <div class="toolbar">
+            <div class="search-field">
+              <svg class="search-field__icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                id="teamSearchInput"
+                class="search-field__input"
+                placeholder="Buscar por nombre, código (ej. SPR1092), puesto o sección..."
+                aria-label="Buscar miembro del equipo"
+              />
+            </div>
+
+            <div class="filters">
+              <select id="teamFilterSection" class="select" aria-label="Filtrar por sección">
+                <option value="all">Sección: Todas</option>
+                <option value="Dirección del Servicio">Dirección del Servicio</option>
+                <option value="Gestión Tributaria">Gestión Tributaria</option>
+                <option value="Inspección">Inspección</option>
+                <option value="Catastro">Catastro</option>
+                <option value="Apoyo transversal">Apoyo transversal</option>
+              </select>
+
+              <select id="teamFilterLevel" class="select" aria-label="Filtrar por categoría de puesto">
+                <option value="all">Puesto: Todos</option>
+                <option value="jefe_servicio">Jefe de Servicio</option>
+                <option value="jefe_seccion">Jefes de Sección</option>
+                <option value="jefe_negociado">Jefes de Negociado</option>
+                <option value="administrativo">Personal Administrativo</option>
+              </select>
+
+              <select id="teamFilterMode" class="select" aria-label="Filtrar por carga o modalidad">
+                <option value="all">Mostrar: Todos</option>
+                <option value="itinerante">Itinerante / Colaboración</option>
+                <option value="active">Con tareas abiertas</option>
+                <option value="critical">Con críticas abiertas</option>
+              </select>
+            </div>
+
+            <div class="toolbar__right">
+              <button type="button" id="btnAddProfileFromTeam" class="btn btn--secondary">
+                + Añadir miembro
+              </button>
+            </div>
+          </div>
+
+          <div class="member-sheets-grid" id="memberSheetsGrid"></div>
+        </section>
+
+        <!-- ================================================================
+             SECCIÓN COLABORADORES (Directorio, roles y carga de trabajo)
+             ================================================================ -->
+        <section id="sectionColaboradores" class="section-stack" aria-label="Directorio de colaboradores" hidden>
+          <div class="metrics metrics--4" id="collabMetrics">
+            <article class="metric-card">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Personas totales</span>
+              </div>
+              <div class="metric-card__value" id="collabTotal">0</div>
+              <p class="metric-card__meta">Perfiles activos en el espacio</p>
+            </article>
+            <article class="metric-card">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Equipo interno</span>
+              </div>
+              <div class="metric-card__value" id="collabInternal">0</div>
+              <p class="metric-card__meta">Núcleo técnico y producto</p>
+            </article>
+            <article class="metric-card">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Colaboradores externos</span>
+              </div>
+              <div class="metric-card__value" id="collabExternal">0</div>
+              <p class="metric-card__meta">Consultores y diseño externo</p>
+            </article>
+            <article class="metric-card">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Carga activa media</span>
+              </div>
+              <div class="metric-card__value" id="collabAvgLoad">0</div>
+              <p class="metric-card__meta">Registros abiertos por persona</p>
+            </article>
+          </div>
+
+          <div class="toolbar">
+            <div class="search-field">
+              <svg class="search-field__icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                id="collabSearchInput"
+                class="search-field__input"
+                placeholder="Buscar por nombre, código (ej. SPR1092), puesto o sección..."
+                aria-label="Buscar en colaboradores"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="filters">
+              <select id="collabFilterSection" class="select" aria-label="Filtrar colaboradores por sección">
+                <option value="all">Sección: Todas</option>
+                <option value="Dirección del Servicio">Dirección del Servicio</option>
+                <option value="Gestión Tributaria">Gestión Tributaria</option>
+                <option value="Inspección">Inspección</option>
+                <option value="Catastro">Catastro</option>
+                <option value="Apoyo transversal">Apoyo transversal</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <header class="panel-card__header">
+              <div>
+                <h2 class="panel-card__title">Carga y directorio de personas</h2>
+                <p class="panel-card__subtitle">
+                  Pulsa sobre cualquier persona para abrir su ficha completa de tareas e incidencias.
+                </p>
+              </div>
+              <div class="panel-card__actions">
+                <div class="view-switch" role="group" aria-label="Filtrar tipo de persona">
+                  <button type="button" class="view-switch__btn is-active" data-collab-filter="all">Todos</button>
+                  <button type="button" class="view-switch__btn" data-collab-filter="equipo">Interno</button>
+                  <button type="button" class="view-switch__btn" data-collab-filter="colaborador">Externos</button>
+                </div>
+                <button type="button" id="btnAddProfileFromCollab" class="btn btn--primary btn--sm">
+                  + Nuevo perfil
+                </button>
+              </div>
+            </header>
+            <div class="collab-list" id="collabList"></div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             SECCIÓN ENTIDADES (Ayuntamientos y Administraciones delegantes)
+             ================================================================ -->
+        <section id="sectionEntidades" class="section-stack" aria-label="Directorio de entidades y administraciones" hidden>
+          <div class="metrics metrics--4">
+            <article class="metric-card">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Entidades totales</span>
+              </div>
+              <div class="metric-card__value" id="entTotal">0</div>
+              <p class="metric-card__meta">Catálogo de administraciones delegantes</p>
+            </article>
+            <article class="metric-card">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Ayuntamientos y E.L.M.</span>
+              </div>
+              <div class="metric-card__value" id="entMunicipal">0</div>
+              <p class="metric-card__meta" id="entMunicipalMeta">Entidades locales y municipios</p>
+            </article>
+            <article class="metric-card">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Otras administraciones</span>
+              </div>
+              <div class="metric-card__value" id="entOtherAdm">0</div>
+              <p class="metric-card__meta" id="entOtherAdmMeta">Mancomunidades, regantes y organismos</p>
+            </article>
+            <article class="metric-card metric-card--completed">
+              <div class="metric-card__head">
+                <span class="metric-card__label">Con tareas vinculadas</span>
+              </div>
+              <div class="metric-card__value" id="entWithTasks">0</div>
+              <p class="metric-card__meta" id="entWithTasksMeta">Entidades con expedientes o incidencias</p>
+            </article>
+          </div>
+
+          <div class="panel-card">
+            <header class="panel-card__header">
+              <div>
+                <h2 class="panel-card__title">Entidades delegantes y organismos</h2>
+                <p class="panel-card__subtitle">
+                  Ayuntamientos, mancomunidades, comunidades de regantes y administraciones vinculables desde Tareas.
+                </p>
+              </div>
+              <div class="panel-card__actions">
+                <span class="toolbar__status" id="entitiesResultsCounter" aria-live="polite">Mostrando 0 de 0</span>
+                <button type="button" id="btnAddEntity" class="btn btn--primary btn--sm">
+                  + Nueva entidad
+                </button>
+              </div>
+            </header>
+
+            <div class="entities-toolbar">
+              <div class="search-field">
+                <svg class="search-field__icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input
+                  type="search"
+                  id="entitySearchInput"
+                  class="search-field__input"
+                  placeholder="Buscar entidad por código (ej. 10037) o nombre (ej. Cáceres, Plasencia, Jerte)..."
+                  aria-label="Buscar entidad"
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="view-switch entities-filter-pills" role="group" aria-label="Filtrar categoría de entidad">
+                <button type="button" class="view-switch__btn is-active" data-entity-filter="with_tasks">Con tareas</button>
+                <button type="button" class="view-switch__btn" data-entity-filter="all">Todas</button>
+                <button type="button" class="view-switch__btn" data-entity-filter="ayuntamiento">Ayuntamientos</button>
+                <button type="button" class="view-switch__btn" data-entity-filter="elm">E.L.M.</button>
+                <button type="button" class="view-switch__btn" data-entity-filter="mancomunidad">Mancomunidades</button>
+                <button type="button" class="view-switch__btn" data-entity-filter="regantes">Regantes</button>
+                <button type="button" class="view-switch__btn" data-entity-filter="organismo">Organismos</button>
+              </div>
+            </div>
+
+            <div class="table-wrap entities-table-wrap">
+              <table class="data-table data-table--entities">
+                <thead>
+                  <tr>
+                    <th style="width:110px">Código</th>
+                    <th>Entidad / Administración</th>
+                    <th style="width:180px">Tipo</th>
+                    <th style="width:155px">Tareas vinculadas</th>
+                    <th class="col-actions" style="width:230px">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="entitiesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             SECCIÓN NOTAS (Tablero de notas tipo Post-it)
+             ================================================================ -->
+        <section id="sectionNotas" class="section-stack" aria-label="Tablero de notas tipo Post-it" hidden>
+          <!-- Banner de sincronización Supabase cuando la tabla `notes` aún no está creada -->
+          <div class="notes-sync-banner" id="notesLocalBanner" hidden>
+            <div class="notes-sync-banner__text">
+              <strong>Modo respaldo local activo para Notas:</strong>
+              <span>Tus notas se guardan ahora mismo en este navegador. Para sincronizarlas en la nube con Supabase, ejecuta el script <code>supabase_notes.sql</code> en tu SQL Editor.</span>
+            </div>
+            <div class="notes-sync-banner__actions">
+              <button type="button" class="btn btn--emerald-ghost btn--sm" id="btnCopyNotesSql">Copiar SQL</button>
+              <button type="button" class="btn btn--secondary btn--sm" id="btnSyncNotesSupabase">Sincronizar con Supabase</button>
+            </div>
+          </div>
+
+          <!-- Compositor rápido tipo Post-it -->
+          <form class="panel-card note-composer" id="noteQuickForm" data-note-color="amarillo" autocomplete="off">
+            <div class="note-composer__top">
+              <input
+                type="text"
+                id="noteQuickTitle"
+                class="note-composer__title"
+                placeholder="Título de la nota (opcional)..."
+                maxlength="120"
+                aria-label="Título de nota rápida"
+              />
+              <button
+                type="button"
+                id="btnNoteQuickPin"
+                class="note-icon-btn"
+                title="Fijar nota arriba"
+                aria-label="Fijar nota arriba"
+                aria-pressed="false"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 17v5"></path>
+                  <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path>
+                </svg>
+              </button>
+            </div>
+
+            <textarea
+              id="noteQuickContent"
+              class="note-composer__body"
+              rows="2"
+              placeholder="Escribe un post-it rápido: llamada pendiente, recordatorio de padrón, aviso de entidad..."
+              aria-label="Contenido de la nota rápida"
+            ></textarea>
+
+            <div class="note-composer__footer">
+              <div class="note-composer__controls">
+                <div class="note-color-swatches" id="noteQuickColorGroup" role="radiogroup" aria-label="Color del post-it">
+                  <button type="button" class="note-swatch note-swatch--amarillo is-active" data-quick-color="amarillo" title="Amarillo" aria-label="Color Amarillo" aria-checked="true"></button>
+                  <button type="button" class="note-swatch note-swatch--menta" data-quick-color="menta" title="Menta" aria-label="Color Menta" aria-checked="false"></button>
+                  <button type="button" class="note-swatch note-swatch--cielo" data-quick-color="cielo" title="Cielo" aria-label="Color Cielo" aria-checked="false"></button>
+                  <button type="button" class="note-swatch note-swatch--rosa" data-quick-color="rosa" title="Rosa" aria-label="Color Rosa" aria-checked="false"></button>
+                  <button type="button" class="note-swatch note-swatch--lavanda" data-quick-color="lavanda" title="Lavanda" aria-label="Color Lavanda" aria-checked="false"></button>
+                  <button type="button" class="note-swatch note-swatch--melocoton" data-quick-color="melocoton" title="Melocotón" aria-label="Color Melocotón" aria-checked="false"></button>
+                </div>
+
+                <select id="noteQuickCategory" class="select select--sm" aria-label="Etiqueta de nota">
+                  <option value="general">General</option>
+                  <option value="recordatorio">Recordatorio</option>
+                  <option value="llamada">Llamada</option>
+                  <option value="reunion">Reunión</option>
+                  <option value="idea">Idea</option>
+                </select>
+              </div>
+
+              <div class="note-composer__submit-row">
+                <button type="button" id="btnOpenFullNoteModal" class="btn btn--ghost btn--sm" title="Abrir editor completo (con vinculación a Entidad)">
+                  + Con entidad…
+                </button>
+                <button type="submit" class="btn btn--primary btn--sm" id="btnAddQuickNote">
+                  + Pegar Post-it
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <!-- Barra de búsqueda y filtros de Notas -->
+          <div class="toolbar notes-toolbar" role="region" aria-label="Filtros de notas">
+            <div class="search-field notes-search-field">
+              <svg class="search-field__icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input
+                type="search"
+                id="noteSearchInput"
+                class="search-field__input"
+                placeholder="Buscar notas o entidad... (/)"
+                aria-label="Buscar en notas"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="view-switch" id="noteScopeSwitch" role="group" aria-label="Estado de notas">
+              <button type="button" class="view-switch__btn is-active" data-note-scope="active">Activas</button>
+              <button type="button" class="view-switch__btn" data-note-scope="pinned">Fijadas</button>
+              <button type="button" class="view-switch__btn" data-note-scope="archived">Archivadas</button>
+            </div>
+
+            <select id="noteCategoryFilter" class="select" aria-label="Filtrar por categoría">
+              <option value="all">Categoría: Todas</option>
+              <option value="general">General</option>
+              <option value="recordatorio">Recordatorio</option>
+              <option value="llamada">Llamada</option>
+              <option value="reunion">Reunión</option>
+              <option value="idea">Idea</option>
+            </select>
+
+            <div class="note-filter-colors" id="noteColorFilterGroup" role="group" aria-label="Filtrar por color">
+              <button type="button" class="note-swatch note-swatch--all is-active" data-note-color-filter="all" title="Todos los colores" aria-label="Todos los colores">*</button>
+              <button type="button" class="note-swatch note-swatch--amarillo" data-note-color-filter="amarillo" title="Amarillo" aria-label="Filtrar Amarillo"></button>
+              <button type="button" class="note-swatch note-swatch--menta" data-note-color-filter="menta" title="Menta" aria-label="Filtrar Menta"></button>
+              <button type="button" class="note-swatch note-swatch--cielo" data-note-color-filter="cielo" title="Cielo" aria-label="Filtrar Cielo"></button>
+              <button type="button" class="note-swatch note-swatch--rosa" data-note-color-filter="rosa" title="Rosa" aria-label="Filtrar Rosa"></button>
+              <button type="button" class="note-swatch note-swatch--lavanda" data-note-color-filter="lavanda" title="Lavanda" aria-label="Filtrar Lavanda"></button>
+              <button type="button" class="note-swatch note-swatch--melocoton" data-note-color-filter="melocoton" title="Melocotón" aria-label="Filtrar Melocotón"></button>
+            </div>
+
+            <div class="toolbar__right">
+              <span class="results-counter" id="notesResultsCounter">0 notas</span>
+            </div>
+          </div>
+
+          <!-- Bloque Fijadas -->
+          <div class="notes-group" id="notesPinnedBlock" hidden>
+            <div class="notes-group__header">
+              <span class="notes-group__title">FIJADAS</span>
+              <span class="notes-group__count" id="notesPinnedCount">0</span>
+            </div>
+            <div class="notes-board-grid" id="notesPinnedGrid"></div>
+          </div>
+
+          <!-- Bloque Otras / Principales -->
+          <div class="notes-group" id="notesOtherBlock" hidden>
+            <div class="notes-group__header" id="notesOtherHeader">
+              <span class="notes-group__title" id="notesOtherLabel">NOTAS</span>
+              <span class="notes-group__count" id="notesOtherCount">0</span>
+            </div>
+            <div class="notes-board-grid" id="notesGrid"></div>
+          </div>
+
+          <!-- Estado vacío -->
+          <div class="notes-empty" id="notesEmptyState" hidden>
+            <div class="notes-empty__icon" aria-hidden="true">
+              <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3z"></path>
+                <polyline points="14 3 14 9 21 9"></polyline>
+                <line x1="7" y1="13" x2="15" y2="13"></line>
+                <line x1="7" y1="17" x2="12" y2="17"></line>
+              </svg>
+            </div>
+            <h3 class="notes-empty__title" id="notesEmptyTitle">Tu corcho de Post-its está vacío</h3>
+            <p class="notes-empty__desc" id="notesEmptyDesc">
+              Escribe arriba tu primera nota rápida o pulsa «Nueva nota» para fijar recordatorios, llamadas o ideas del servicio.
+            </p>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             SECCIÓN CONFIGURACIÓN
+             ================================================================ -->
+        <section id="sectionConfiguracion" class="section-stack" aria-label="Configuración del espacio" hidden>
+          <div class="settings-grid">
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Preferencias del espacio</h2>
+                  <p class="panel-card__subtitle">Personaliza el nombre visible y la vista predeterminada.</p>
+                </div>
+              </header>
+              <form id="settingsForm" class="panel-card__body settings-form">
+                <div class="form-field">
+                  <label for="settingWorkspaceName" class="form-label">Nombre del espacio</label>
+                  <input type="text" id="settingWorkspaceName" class="input" maxlength="32" />
+                </div>
+                <div class="form-field">
+                  <label for="settingWorkspaceTagline" class="form-label">Subtítulo lateral</label>
+                  <input type="text" id="settingWorkspaceTagline" class="input" maxlength="48" />
+                </div>
+                <div class="form-field">
+                  <span class="form-label">Tema visual de la aplicación</span>
+                  <div class="theme-picker-grid" id="settingsThemePicker" role="group" aria-label="Seleccionar tema visual">
+                    <button type="button" class="theme-option-card is-active" data-theme-select="esmeralda-nordica" aria-pressed="true">
+                      <div class="theme-option-card__top">
+                        <span class="theme-option-card__name">Esmeralda Nórdica</span>
+                        <span class="theme-option-card__dots">
+                          <span class="theme-swatch-dot" style="background:#F4F7F5"></span>
+                          <span class="theme-swatch-dot" style="background:#E8F0EC"></span>
+                          <span class="theme-swatch-dot theme-swatch-dot--accent" style="background:#059669"></span>
+                        </span>
+                      </div>
+                      <span class="theme-option-card__desc">Claro limpio con acentos verdes de alto contraste.</span>
+                    </button>
+
+                    <button type="button" class="theme-option-card" data-theme-select="pizarra-suave" aria-pressed="false">
+                      <div class="theme-option-card__top">
+                        <span class="theme-option-card__name">Pizarra Suave</span>
+                        <span class="theme-option-card__dots">
+                          <span class="theme-swatch-dot" style="background:#1E2633"></span>
+                          <span class="theme-swatch-dot" style="background:#263142"></span>
+                          <span class="theme-swatch-dot theme-swatch-dot--accent" style="background:#38BDF8"></span>
+                        </span>
+                      </div>
+                      <span class="theme-option-card__desc">Tono medio gris azulado descansado, sin negro puro.</span>
+                    </button>
+
+                    <button type="button" class="theme-option-card" data-theme-select="arena-editorial" aria-pressed="false">
+                      <div class="theme-option-card__top">
+                        <span class="theme-option-card__name">Arena Editorial</span>
+                        <span class="theme-option-card__dots">
+                          <span class="theme-swatch-dot" style="background:#20469A"></span>
+                          <span class="theme-swatch-dot" style="background:#2B75BF"></span>
+                          <span class="theme-swatch-dot theme-swatch-dot--accent" style="background:#EDE7DB"></span>
+                        </span>
+                      </div>
+                      <span class="theme-option-card__desc">Lateral azul oscuro, fondo azul claro y tarjetas en arena cálida.</span>
+                    </button>
+
+                    <button type="button" class="theme-option-card" data-theme-select="obsidiana" aria-pressed="false">
+                      <div class="theme-option-card__top">
+                        <span class="theme-option-card__name">Obsidiana</span>
+                        <span class="theme-option-card__dots">
+                          <span class="theme-swatch-dot" style="background:#1C2621"></span>
+                          <span class="theme-swatch-dot" style="background:#24312B"></span>
+                          <span class="theme-swatch-dot theme-swatch-dot--accent" style="background:#22DE68"></span>
+                        </span>
+                      </div>
+                      <span class="theme-option-card__desc">Estilo nocturno suavizado en grafito-esmeralda de alto contraste.</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label for="settingDefaultView" class="form-label">Vista predeterminada del tablero</label>
+                  <select id="settingDefaultView" class="select select--full">
+                    <option value="kanban">Tablero Kanban (4 columnas)</option>
+                    <option value="list">Vista Lista tabular</option>
+                  </select>
+                </div>
+                <label class="toggle-row">
+                  <input type="checkbox" id="settingCompactCards" />
+                  <span>Modo compacto en tarjetas Kanban (oculta extracto de descripción)</span>
+                </label>
+                <div class="settings-form__actions">
+                  <button type="submit" class="btn btn--primary">Guardar preferencias</button>
+                </div>
+              </form>
+            </article>
+
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Datos y arquitectura (storage.js)</h2>
+                  <p class="panel-card__subtitle">Copia de seguridad y estado del adaptador en la nube v2.0.</p>
+                </div>
+                <span class="pill-tag">v2.0 · SUPABASE</span>
+              </header>
+              <div class="panel-card__body settings-data-box">
+                <div class="kv-grid">
+                  <div class="kv-item">
+                    <span class="kv-item__label">Motor activo</span>
+                    <span class="kv-item__value">Supabase Cloud</span>
+                  </div>
+                  <div class="kv-item">
+                    <span class="kv-item__label">Registros totales</span>
+                    <span class="kv-item__value" id="settingsItemsCount">0</span>
+                  </div>
+                  <div class="kv-item">
+                    <span class="kv-item__label">Perfiles registrados</span>
+                    <span class="kv-item__value" id="settingsProfilesCount">0</span>
+                  </div>
+                  <div class="kv-item">
+                    <span class="kv-item__label">Entidades cargadas</span>
+                    <span class="kv-item__value kv-item__value--emerald" id="settingsEntitiesCount">0</span>
+                  </div>
+                  <div class="kv-item">
+                    <span class="kv-item__label">Notas Post-it</span>
+                    <span class="kv-item__value" id="settingsNotesCount">0</span>
+                  </div>
+                </div>
+
+                <div class="settings-btn-row">
+                  <button type="button" id="btnSettingsDownloadHtml" class="btn btn--primary" title="Descarga la aplicación completa en un único archivo HTML listo para abrir en cualquier navegador">
+                    ↓ Descargar aplicación HTML
+                  </button>
+                  <button type="button" id="btnSettingsExport" class="btn btn--emerald-ghost">
+                    ↓ Exportar respaldo JSON
+                  </button>
+                  <button type="button" id="btnSettingsImport" class="btn btn--secondary">
+                    ↑ Importar JSON
+                  </button>
+                  <button type="button" id="btnSettingsClearAll" class="btn btn--danger-ghost" title="Elimina todas las tareas, incidencias y perfiles para empezar desde cero (conserva las Entidades)">
+                    Borrar datos (empezar de cero)
+                  </button>
+                  <button type="button" id="btnSettingsReset" class="btn btn--ghost">
+                    Restaurar datos demo
+                  </button>
+                </div>
+                <p class="metric-card__meta" style="margin:0">
+                  La descarga HTML genera un archivo autocontenido (CSS, JS y datos actuales). Todos los cambios se sincronizan en tiempo real con Supabase.
+                </p>
+              </div>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal: Crear / Editar registro -->
+  <div class="modal-backdrop" id="itemModalBackdrop" hidden>
+    <div class="modal modal--wide" id="itemModal" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="itemModalTitle">Nuevo registro</h2>
+          <p class="modal__subtitle" id="itemModalSubtitle">Completa los detalles de la tarea o incidencia.</p>
+        </div>
+        <button type="button" class="icon-btn" id="btnCloseItemModal" aria-label="Cerrar formulario">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+
+      <form id="itemForm" class="modal__form modal__form--flush" novalidate>
+        <input type="hidden" id="itemId" name="id" />
+
+        <div class="item-form-layout">
+          <div class="item-form-col">
+            <fieldset class="form-field">
+              <legend class="form-label">Tipo de registro</legend>
+              <div class="type-selector" role="radiogroup">
+                <label class="type-option">
+                  <input type="radio" name="type" value="tarea" id="typeTarea" checked />
+                  <span class="type-option__box">Tarea</span>
+                </label>
+                <label class="type-option">
+                  <input type="radio" name="type" value="incidencia" id="typeIncidencia" />
+                  <span class="type-option__box type-option__box--bug">Incidencia (Bug)</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <div class="form-field">
+              <label for="itemTitle" class="form-label">Título <span class="required">*</span></label>
+              <input type="text" id="itemTitle" name="title" class="input" placeholder="Ej. Corregir validación de token JWT en login" maxlength="140" required />
+              <p class="form-error" id="itemTitleError" hidden></p>
+            </div>
+
+            <div class="form-field">
+              <label for="itemDescription" class="form-label">Descripción detallada</label>
+              <textarea id="itemDescription" name="description" class="textarea" rows="4" placeholder="Contexto, pasos para reproducir o criterios de aceptación..."></textarea>
+            </div>
+
+            <div class="form-field">
+              <div class="form-label-row">
+                <label for="itemAssignee" class="form-label">Responsable asignado <span class="required">*</span></label>
+                <button type="button" id="btnToggleInlineMember" class="link-btn">+ Nuevo miembro</button>
+              </div>
+              <select id="itemAssignee" name="assignee" class="select select--full" required></select>
+              <div class="inline-member-add" id="inlineMemberBox" hidden>
+                <input type="text" id="inlineMemberInput" class="input input--sm" placeholder="Nombre completo del nuevo miembro" maxlength="60" />
+                <button type="button" id="btnSaveInlineMember" class="btn btn--secondary btn--sm">Añadir</button>
+              </div>
+              <p class="form-error" id="itemAssigneeError" hidden></p>
+            </div>
+
+            <div class="form-field">
+              <div class="form-label-row">
+                <label for="itemEntitySearch" class="form-label">Entidad / Administración relacionada</label>
+                <button type="button" id="btnClearItemEntity" class="link-btn" hidden>Quitar entidad</button>
+              </div>
+              <div class="entity-combobox" id="itemEntityCombobox">
+                <input type="hidden" id="itemEntityCode" name="entityCode" value="" />
+                <input
+                  type="text"
+                  id="itemEntitySearch"
+                  class="input"
+                  placeholder="Opcional · Busca por código (ej. 10037) o nombre (ej. Cáceres)..."
+                  autocomplete="off"
+                  role="combobox"
+                  aria-expanded="false"
+                  aria-controls="itemEntityDropdown"
+                  aria-autocomplete="list"
+                />
+                <div class="entity-combobox__dropdown" id="itemEntityDropdown" role="listbox" hidden></div>
+              </div>
+              <p class="form-hint" id="itemEntityHint">Sin entidad vinculada (tarea general del servicio).</p>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-field">
+                <label for="itemPriority" class="form-label">Prioridad</label>
+                <select id="itemPriority" name="priority" class="select select--full">
+                  <option value="baja">Baja</option>
+                  <option value="media" selected>Media</option>
+                  <option value="alta">Alta</option>
+                  <option value="critica">Crítica</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label for="itemStatus" class="form-label">Estado</label>
+                <select id="itemStatus" name="status" class="select select--full">
+                  <option value="pendiente" selected>Pendiente</option>
+                  <option value="en_progreso">En progreso</option>
+                  <option value="en_revision">En revisión</option>
+                  <option value="resuelto">Resuelto</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label for="itemDueDate" class="form-label">Fecha límite (ISO)</label>
+                <input type="date" id="itemDueDate" name="dueDate" class="input input--mono" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Columna derecha: Subtareas derivadas -->
+          <div class="item-form-col item-form-col--subtasks">
+            <div class="form-field form-field--grow">
+              <div class="form-label-row">
+                <label for="modalSubtaskInput" class="form-label">Subtareas derivadas</label>
+                <span class="code-chip" id="modalSubtaskCount">0 subtareas</span>
+              </div>
+              <div class="modal-subtasks-box modal-subtasks-box--tall">
+                <ul class="modal-subtasks-list" id="modalSubtasksList"></ul>
+                <div class="subtask-composer">
+                  <div class="subtask-add-row">
+                    <input
+                      type="text"
+                      id="modalSubtaskInput"
+                      class="input input--sm"
+                      placeholder="Título de la nueva subtarea..."
+                      maxlength="140"
+                    />
+                    <button type="button" id="btnAddModalSubtask" class="btn btn--emerald-ghost btn--sm">
+                      + Añadir
+                    </button>
+                  </div>
+                  <div class="subtask-composer__meta">
+                    <input
+                      type="text"
+                      id="modalSubtaskComment"
+                      class="input input--sm"
+                      placeholder="Comentario opcional..."
+                      maxlength="240"
+                    />
+                    <select id="modalSubtaskStatus" class="select select--sm" aria-label="Estado de la subtarea">
+                      <option value="pendiente">Pendiente</option>
+                      <option value="en_progreso">En progreso</option>
+                      <option value="en_revision">En revisión</option>
+                      <option value="resuelto">Resuelto</option>
+                    </select>
+                    <input
+                      type="date"
+                      id="modalSubtaskDueDate"
+                      class="input input--sm input--mono"
+                      aria-label="Fecha límite de la subtarea"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-field attachments-section">
+              <div class="form-label-row">
+                <label for="itemAttachmentInput" class="form-label">Documentación adjunta (PDF, Excel, Word, TXT…)</label>
+                <span class="code-chip" id="modalAttachmentCount">0 archivos</span>
+              </div>
+              <div class="attachments-box" id="modalAttachmentsBox">
+                <div class="attachment-dropzone" id="attachmentDropzone" role="button" tabindex="0" aria-label="Adjuntar archivos arrastrando o seleccionando">
+                  <input
+                    type="file"
+                    id="itemAttachmentInput"
+                    multiple
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.odt,.ods,.rtf,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.zip"
+                    hidden
+                  />
+                  <div class="attachment-dropzone__content">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+                    </svg>
+                    <span>Arrastra archivos aquí o</span>
+                    <button type="button" id="btnAddAttachments" class="btn btn--emerald-ghost btn--xs">
+                      + Subir archivo
+                    </button>
+                  </div>
+                  <span class="attachment-dropzone__hint">PDF, XLSX, DOCX, TXT, CSV, imágenes · máx. 20 MB/archivo</span>
+                </div>
+                <ul class="attachments-list" id="modalAttachmentsList"></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="modal__footer">
+          <button type="button" id="btnDeleteFromModal" class="btn btn--danger-ghost" hidden>Eliminar</button>
+          <div class="modal__footer-right">
+            <button type="button" id="btnCancelItemModal" class="btn btn--secondary">Cancelar</button>
+            <button type="submit" id="btnSubmitItem" class="btn btn--primary">Crear registro</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Crear / Editar Perfil de Miembro o Colaborador (2x ancho) -->
+  <div class="modal-backdrop" id="profileModalBackdrop" hidden>
+    <div class="modal modal--profile-wide" id="profileModal" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="profileModalTitle">Nuevo miembro</h2>
+          <p class="modal__subtitle">Configura sus datos y la clasificación orgánica del puesto (Servicio, Sección, Negociado e itinerancia).</p>
+        </div>
+        <button type="button" class="icon-btn" id="btnCloseProfileModal" aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+      <form id="profileForm" class="modal__form modal__form--flush" novalidate>
+        <input type="hidden" id="profileId" />
+        <div class="profile-form-layout">
+          <!-- Columna izquierda: Datos personales y funciones -->
+          <div class="item-form-col">
+            <div class="form-section-heading">Identidad y contacto</div>
+            <div class="form-grid form-grid--name-code">
+              <div class="form-field">
+                <label for="profileName" class="form-label">Nombre completo <span class="required">*</span></label>
+                <input type="text" id="profileName" class="input" placeholder="Ej. Javier Serrano" maxlength="90" required />
+              </div>
+              <div class="form-field">
+                <label for="profileEmployeeCode" class="form-label" title="Código identificativo (7 caracteres)">Código id.</label>
+                <input type="text" id="profileEmployeeCode" class="input input--mono" placeholder="SPR1092" maxlength="7" />
+              </div>
+            </div>
+            <div class="form-field">
+              <label for="profileRole" class="form-label">Denominación del puesto / Cargo</label>
+              <input type="text" id="profileRole" class="input" placeholder="Ej. Jefe de Negociado de Tributos" maxlength="70" />
+            </div>
+            <div class="form-grid form-grid--2">
+              <div class="form-field">
+                <label for="profileKind" class="form-label">Vinculación</label>
+                <select id="profileKind" class="select select--full">
+                  <option value="equipo">Equipo interno</option>
+                  <option value="colaborador">Colaborador / Apoyo</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="profileEmail" class="form-label">Correo electrónico</label>
+                <input type="email" id="profileEmail" class="input" placeholder="nombre@servicio.gob.es" maxlength="80" />
+              </div>
+            </div>
+            <div class="form-grid form-grid--2">
+              <div class="form-field">
+                <label for="profilePhone" class="form-label">Teléfono</label>
+                <input type="tel" id="profilePhone" class="input input--mono" placeholder="Ej. 912 401 100" maxlength="24" />
+              </div>
+              <div class="form-field">
+                <label for="profileExtension" class="form-label">Extensión</label>
+                <input type="text" id="profileExtension" class="input input--mono" placeholder="Ej. 1100" maxlength="12" />
+              </div>
+            </div>
+            <div class="form-field">
+              <label for="profileSpecialty" class="form-label">Funciones / Especialidad</label>
+              <input type="text" id="profileSpecialty" class="input" placeholder="Ej. Padrones, Actas, Expedientes, Cartografía..." maxlength="80" />
+            </div>
+          </div>
+
+          <!-- Columna derecha: Clasificación orgánica del puesto -->
+          <div class="item-form-col item-form-col--subtasks">
+            <div class="form-section-heading">Clasificación orgánica del puesto</div>
+            <div class="form-grid form-grid--2">
+              <div class="form-field">
+                <label for="profilePositionLevel" class="form-label">Categoría / Nivel</label>
+                <select id="profilePositionLevel" class="select select--full">
+                  <option value="jefe_servicio">Jefe de Servicio</option>
+                  <option value="jefe_seccion">Jefe de Sección</option>
+                  <option value="jefe_negociado">Jefe de Negociado</option>
+                  <option value="administrativo">Personal Administrativo</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="profileAssignmentMode" class="form-label">Modalidad de adscripción</label>
+                <select id="profileAssignmentMode" class="select select--full">
+                  <option value="titular">Titular / Puesto fijo</option>
+                  <option value="itinerante">Itinerante por negociados</option>
+                  <option value="colaboracion">Colaboración entre secciones</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-grid form-grid--2">
+              <div class="form-field">
+                <label for="profileSectionUnit" class="form-label">Sección principal</label>
+                <select id="profileSectionUnit" class="select select--full">
+                  <option value="Dirección del Servicio">Dirección del Servicio</option>
+                  <option value="Gestión Tributaria">Gestión Tributaria</option>
+                  <option value="Inspección">Inspección</option>
+                  <option value="Catastro">Catastro</option>
+                  <option value="Apoyo transversal">Apoyo transversal</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="profileNegociadoUnit" class="form-label">Negociado / Jefatura</label>
+                <select id="profileNegociadoUnit" class="select select--full"></select>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="profileReportsTo" class="form-label">Dependencia jerárquica directa</label>
+              <input type="text" id="profileReportsTo" class="input" placeholder="Ej. Jefe de Sección de Gestión Tributaria" maxlength="80" />
+            </div>
+
+            <div class="form-field">
+              <span class="form-label">Secciones con las que colabora / apoya (itinerancia)</span>
+              <div class="collab-sections-checks" id="profileCollabSections">
+                <label class="check-pill">
+                  <input type="checkbox" name="collabSection" value="Gestión Tributaria" />
+                  <span>Gestión Tributaria</span>
+                </label>
+                <label class="check-pill">
+                  <input type="checkbox" name="collabSection" value="Inspección" />
+                  <span>Inspección</span>
+                </label>
+                <label class="check-pill">
+                  <input type="checkbox" name="collabSection" value="Catastro" />
+                  <span>Catastro</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <footer class="modal__footer">
+          <button type="button" id="btnDeleteProfile" class="btn btn--danger-ghost" hidden>Eliminar</button>
+          <div class="modal__footer-right">
+            <button type="button" id="btnCancelProfileModal" class="btn btn--secondary">Cancelar</button>
+            <button type="submit" id="btnSubmitProfile" class="btn btn--primary">Guardar ficha</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Ficha detallada de un miembro del equipo -->
+  <div class="modal-backdrop" id="memberDetailBackdrop" hidden>
+    <div class="modal modal--xl" id="memberDetailModal" role="dialog" aria-modal="true" aria-labelledby="memberDetailName">
+      <header class="modal__header">
+        <div class="member-detail-head">
+          <span class="avatar avatar--lg" id="memberDetailAvatar">EN</span>
+          <div>
+            <div class="member-detail-title-row">
+              <h2 class="modal__title" id="memberDetailName">Nombre</h2>
+              <span class="code-chip" id="memberDetailEmployeeCode" title="Código identificativo" hidden>SPR1092</span>
+              <span class="org-level-badge" id="memberDetailLevelBadge">Jefe de Servicio</span>
+              <span class="kind-pill" id="memberDetailKind">Equipo</span>
+            </div>
+            <p class="modal__subtitle" id="memberDetailMeta">Rol · Especialidad</p>
+            <div class="member-detail-contact" id="memberDetailContact"></div>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" id="btnCloseMemberDetail" aria-label="Cerrar ficha">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+      <div class="modal__body">
+        <div class="member-detail-kpis" id="memberDetailKpis"></div>
+        <div class="member-detail-bar">
+          <div class="member-detail-bar__left">
+            <div class="view-switch" role="group" aria-label="Filtrar tareas del miembro" id="memberDetailFilterGroup">
+              <button type="button" class="view-switch__btn is-active" data-member-task-filter="all">Todas</button>
+              <button type="button" class="view-switch__btn" data-member-task-filter="open">Abiertas</button>
+              <button type="button" class="view-switch__btn" data-member-task-filter="resuelto">Resueltas</button>
+            </div>
+
+            <div class="view-switch" role="group" aria-label="Modo de vista en la ficha" id="memberDetailViewSwitch">
+              <button type="button" class="view-switch__btn is-active" data-member-view="list" id="btnMemberViewList" aria-pressed="true">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="8" y1="6" x2="21" y2="6"></line>
+                  <line x1="8" y1="12" x2="21" y2="12"></line>
+                  <line x1="8" y1="18" x2="21" y2="18"></line>
+                  <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                  <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                  <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                </svg>
+                <span>Lista</span>
+              </button>
+              <button type="button" class="view-switch__btn" data-member-view="kanban" id="btnMemberViewKanban" aria-pressed="false">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="7" height="18" rx="1.5"></rect>
+                  <rect x="14" y="3" width="7" height="11" rx="1.5"></rect>
+                </svg>
+                <span>Kanban</span>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" id="btnAssignToMemberDetail" class="btn btn--primary btn--sm">
+            + Asignar registro
+          </button>
+        </div>
+        <div class="member-detail-list" id="memberDetailList"></div>
+      </div>
+      <footer class="modal__footer">
+        <button type="button" id="btnEditMemberFromDetail" class="btn btn--secondary btn--sm">Editar perfil</button>
+        <button type="button" id="btnDoneMemberDetail" class="btn btn--ghost btn--sm">Cerrar</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Modal: Editar subtarea -->
+  <div class="modal-backdrop" id="subtaskModalBackdrop" hidden>
+    <div class="modal modal--subtask-wide" id="subtaskModal" role="dialog" aria-modal="true" aria-labelledby="subtaskModalTitle">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="subtaskModalTitle">Editar subtarea</h2>
+          <p class="modal__subtitle" id="subtaskModalSubtitle">Actualiza título, comentario, estado y fecha límite.</p>
+        </div>
+        <button type="button" class="icon-btn" id="btnCloseSubtaskModal" aria-label="Cerrar edición de subtarea">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+      <form id="subtaskEditForm" class="modal__form modal__form--flush" novalidate>
+        <div class="subtask-form-body">
+          <div class="form-field">
+            <label for="subtaskEditTitle" class="form-label">Título de la subtarea <span class="required">*</span></label>
+            <input type="text" id="subtaskEditTitle" class="input" maxlength="140" required />
+          </div>
+          <div class="form-field">
+            <label for="subtaskEditComment" class="form-label">Comentario</label>
+            <textarea id="subtaskEditComment" class="textarea" rows="4" placeholder="Notas técnicas, bloqueos o observaciones..." maxlength="300"></textarea>
+          </div>
+          <div class="form-grid form-grid--2">
+            <div class="form-field">
+              <label for="subtaskEditStatus" class="form-label">Estado</label>
+              <select id="subtaskEditStatus" class="select select--full">
+                <option value="pendiente">Pendiente</option>
+                <option value="en_progreso">En progreso</option>
+                <option value="en_revision">En revisión</option>
+                <option value="resuelto">Resuelto</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="subtaskEditDueDate" class="form-label">Fecha límite (ISO)</label>
+              <input type="date" id="subtaskEditDueDate" class="input input--mono" />
+            </div>
+          </div>
+        </div>
+        <footer class="modal__footer">
+          <button type="button" id="btnDeleteSubtaskFromModal" class="btn btn--danger-ghost">Eliminar</button>
+          <div class="modal__footer-right">
+            <button type="button" id="btnCancelSubtaskModal" class="btn btn--secondary">Cancelar</button>
+            <button type="submit" id="btnSubmitSubtaskModal" class="btn btn--primary">Guardar subtarea</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Descargar / Copiar código HTML de la aplicación -->
+  <div class="modal-backdrop" id="htmlExportModalBackdrop" hidden>
+    <div class="modal modal--profile-wide" id="htmlExportModal" role="dialog" aria-modal="true" aria-labelledby="htmlExportModalTitle">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="htmlExportModalTitle">Descargar aplicación HTML</h2>
+          <p class="modal__subtitle">
+            Archivo único autocontenido con tu diseño, código y datos actuales. Guárdalo eligiendo carpeta o copia el código HTML completo.
+          </p>
+        </div>
+        <button type="button" class="icon-btn" id="btnCloseHtmlExportModal" aria-label="Cerrar ventana de descarga HTML">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+      <div class="modal__body">
+        <div class="html-export-meta">
+          <div class="org-field">
+            <span class="org-field__label">Fichero sugerido</span>
+            <span class="org-field__val input--mono" id="htmlExportFilename">teamflow-app.html</span>
+          </div>
+          <div class="org-field">
+            <span class="org-field__label">Tamaño aproximado</span>
+            <span class="org-field__val input--mono" id="htmlExportSize">—</span>
+          </div>
+          <div class="org-field">
+            <span class="org-field__label">Contenido incluido</span>
+            <span class="org-field__val" id="htmlExportStats">—</span>
+          </div>
+        </div>
+
+        <div class="html-export-actions">
+          <button type="button" id="btnSaveHtmlFile" class="btn btn--primary">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+              <polyline points="17 21 17 13 7 13 7 21"></polyline>
+              <polyline points="7 3 7 8 15 8"></polyline>
+            </svg>
+            <span>Guardar archivo HTML...</span>
+          </button>
+
+          <button type="button" id="btnCopyHtmlCode" class="btn btn--emerald-ghost">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span id="btnCopyHtmlCodeLabel">Copiar código HTML</span>
+          </button>
+
+          <button type="button" id="btnSelectAllHtmlCode" class="btn btn--secondary">
+            Seleccionar todo
+          </button>
+        </div>
+
+        <div class="html-export-hint">
+          <strong>¿Tu visor bloquea la descarga directa?</strong> Pulsa <strong>Copiar código HTML</strong> (o <em>Seleccionar todo</em> + <code>Ctrl+C</code>), pégalo en un editor de texto y guárdalo como <code>teamflow.html</code> para abrirlo en cualquier navegador.
+        </div>
+
+        <div class="form-field">
+          <div class="form-label-row">
+            <label for="htmlExportCode" class="form-label">Código fuente HTML completo (autocontenido)</label>
+            <span class="code-chip" id="htmlExportLines">0 líneas</span>
+          </div>
+          <textarea id="htmlExportCode" class="html-code-box" readonly spellcheck="false" aria-label="Código HTML completo de la aplicación"></textarea>
+        </div>
+      </div>
+      <footer class="modal__footer">
+        <span class="metric-card__meta" id="htmlExportStatus" style="margin:0">Listo para guardar o copiar.</span>
+        <div class="modal__footer-right">
+          <button type="button" id="btnDoneHtmlExportModal" class="btn btn--secondary">Cerrar</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Modal: Crear / Editar Entidad -->
+  <div class="modal-backdrop" id="entityModalBackdrop" hidden>
+    <div class="modal modal--sm" id="entityModal" role="dialog" aria-modal="true" aria-labelledby="entityModalTitle">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="entityModalTitle">Nueva entidad</h2>
+          <p class="modal__subtitle" id="entityModalSubtitle">Ayuntamiento o administración con gestión tributaria delegada.</p>
+        </div>
+        <button type="button" class="icon-btn" id="btnCloseEntityModal" aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+      <form id="entityForm" class="modal__form" novalidate>
+        <input type="hidden" id="entityEditId" />
+        <div class="form-grid form-grid--two">
+          <div class="form-field">
+            <label for="entityCodeInput" class="form-label">Código <span class="required">*</span></label>
+            <input type="text" id="entityCodeInput" class="input input--mono" placeholder="Ej. 10037" maxlength="20" required />
+          </div>
+          <div class="form-field">
+            <label for="entityCategoryInput" class="form-label">Categoría</label>
+            <select id="entityCategoryInput" class="select select--full">
+              <option value="ayuntamiento">Ayuntamiento</option>
+              <option value="elm">Entidad Local Menor (E.L.M.)</option>
+              <option value="mancomunidad">Mancomunidad</option>
+              <option value="regantes">Comunidad de Regantes</option>
+              <option value="organismo">Otro Organismo / Adm.</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="entityNameInput" class="form-label">Nombre de la entidad <span class="required">*</span></label>
+          <input type="text" id="entityNameInput" class="input" placeholder="Ej. CACERES" maxlength="100" required />
+        </div>
+        <div class="form-field">
+          <label for="entityNotesInput" class="form-label">Notas / Convenio / Observaciones</label>
+          <textarea id="entityNotesInput" class="textarea" rows="3" placeholder="Información adicional, convenio de delegación o contacto..."></textarea>
+        </div>
+        <label class="checkbox-field">
+          <input type="checkbox" id="entityActiveInput" checked />
+          <span>Entidad activa (desmarcar si está en desuso / «No Usar»)</span>
+        </label>
+        <p class="form-error" id="entityFormError" hidden></p>
+        <footer class="modal__footer">
+          <button type="button" id="btnDeleteEntity" class="btn btn--danger-ghost" hidden>Eliminar</button>
+          <div class="modal__footer-right">
+            <button type="button" id="btnCancelEntityModal" class="btn btn--secondary">Cancelar</button>
+            <button type="submit" id="btnSubmitEntity" class="btn btn--primary">Guardar entidad</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Visor de Documento Adjunto -->
+  <div class="modal-backdrop" id="docPreviewBackdrop" hidden>
+    <div class="modal modal--doc-preview" id="docPreviewModal" role="dialog" aria-modal="true" aria-labelledby="docPreviewTitle">
+      <header class="modal__header">
+        <div style="min-width:0">
+          <h2 class="modal__title" id="docPreviewTitle">Vista previa de documento</h2>
+          <p class="modal__subtitle" id="docPreviewMeta">—</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+          <button type="button" id="btnDownloadPreviewDoc" class="btn btn--emerald-ghost btn--sm">
+            ↓ Descargar
+          </button>
+          <button type="button" class="icon-btn" id="btnCloseDocPreview" aria-label="Cerrar visor">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+      </header>
+      <div class="doc-preview-body" id="docPreviewBody"></div>
+      <footer class="modal__footer">
+        <span class="field-hint">Almacenado en Supabase Storage (Bucket privado protegido por sesión).</span>
+        <div class="modal__footer-right">
+          <button type="button" id="btnDoneDocPreview" class="btn btn--secondary">Cerrar</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Modal: Crear / Editar Nota Post-it -->
+  <div class="modal-backdrop" id="noteModalBackdrop" hidden>
+    <div class="modal modal--note" id="noteModal" data-note-color="amarillo" role="dialog" aria-modal="true" aria-labelledby="noteModalTitle">
+      <header class="modal__header note-modal__header">
+        <div>
+          <h2 class="modal__title" id="noteModalTitle">Nueva nota Post-it</h2>
+          <p class="modal__subtitle" id="noteModalSubtitle">Guarda un apunte rápido, elige color y opcionalmente vincúlalo a una entidad.</p>
+        </div>
+        <button type="button" class="icon-btn" id="btnCloseNoteModal" aria-label="Cerrar ventana de nota">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+
+      <form id="noteForm" class="modal__form" novalidate>
+        <input type="hidden" id="noteId" />
+        <input type="hidden" id="noteColorInput" value="amarillo" />
+
+        <div class="modal__body note-modal__body">
+          <div class="form-field">
+            <label for="noteTitleInput" class="form-label">Título</label>
+            <input
+              type="text"
+              id="noteTitleInput"
+              class="input note-modal__title-input"
+              maxlength="120"
+              placeholder="Ej. Confirmar padrón de basura con el Ayuntamiento..."
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="form-field">
+            <label for="noteContentInput" class="form-label">Contenido de la nota</label>
+            <textarea
+              id="noteContentInput"
+              class="textarea note-modal__textarea"
+              rows="6"
+              placeholder="Escribe aquí el detalle del recordatorio, teléfono, referencia de expediente o lista de puntos..."
+            ></textarea>
+            <p class="field-error" id="noteContentError" hidden>Escribe al menos un título o contenido para guardar la nota.</p>
+          </div>
+
+          <div class="form-grid form-grid--2">
+            <div class="form-field">
+              <span class="form-label">Color del Post-it</span>
+              <div class="note-color-swatches note-color-swatches--lg" id="noteModalColorGroup" role="radiogroup" aria-label="Color de la nota">
+                <button type="button" class="note-swatch note-swatch--amarillo is-active" data-modal-note-color="amarillo" title="Amarillo" aria-label="Amarillo" aria-checked="true"></button>
+                <button type="button" class="note-swatch note-swatch--menta" data-modal-note-color="menta" title="Menta" aria-label="Menta" aria-checked="false"></button>
+                <button type="button" class="note-swatch note-swatch--cielo" data-modal-note-color="cielo" title="Cielo" aria-label="Cielo" aria-checked="false"></button>
+                <button type="button" class="note-swatch note-swatch--rosa" data-modal-note-color="rosa" title="Rosa" aria-label="Rosa" aria-checked="false"></button>
+                <button type="button" class="note-swatch note-swatch--lavanda" data-modal-note-color="lavanda" title="Lavanda" aria-label="Lavanda" aria-checked="false"></button>
+                <button type="button" class="note-swatch note-swatch--melocoton" data-modal-note-color="melocoton" title="Melocotón" aria-label="Melocotón" aria-checked="false"></button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="noteCategoryInput" class="form-label">Etiqueta</label>
+              <select id="noteCategoryInput" class="select select--full">
+                <option value="general">General</option>
+                <option value="recordatorio">Recordatorio</option>
+                <option value="llamada">Llamada</option>
+                <option value="reunion">Reunión</option>
+                <option value="idea">Idea</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <div class="form-label-row">
+              <label for="noteEntitySearch" class="form-label">Entidad delegante vinculada (opcional)</label>
+              <button type="button" id="btnClearNoteEntity" class="link-btn" hidden>Quitar entidad</button>
+            </div>
+            <div class="entity-combobox" id="noteEntityPicker">
+              <input type="hidden" id="noteEntityCode" />
+              <input
+                type="text"
+                id="noteEntitySearch"
+                class="input"
+                placeholder="Buscar por código (ej. 10037) o nombre (ej. Cáceres)..."
+                autocomplete="off"
+                role="combobox"
+                aria-controls="noteEntityDropdown"
+                aria-autocomplete="list"
+              />
+              <div class="entity-combobox__dropdown" id="noteEntityDropdown" role="listbox" hidden></div>
+            </div>
+            <p class="form-hint" id="noteEntityHint">Sin entidad vinculada.</p>
+          </div>
+
+          <div class="note-modal__toggles">
+            <label class="toggle-row">
+              <input type="checkbox" id="notePinnedInput" />
+              <span>Fijar en la parte superior del tablero</span>
+            </label>
+            <label class="toggle-row" id="noteArchivedToggleWrap" hidden>
+              <input type="checkbox" id="noteArchivedInput" />
+              <span>Archivada</span>
+            </label>
+          </div>
+        </div>
+
+        <footer class="modal__footer note-modal__footer">
+          <div class="note-modal__footer-left">
+            <button type="button" id="btnDeleteNoteModal" class="btn btn--danger-ghost btn--sm" hidden>Eliminar</button>
+            <button type="button" id="btnConvertNoteToTask" class="btn btn--emerald-ghost btn--sm" hidden title="Crear una tarea formal a partir de esta nota">
+              → Convertir en tarea
+            </button>
+          </div>
+          <div class="modal__footer-right">
+            <button type="button" id="btnCancelNoteModal" class="btn btn--secondary">Cancelar</button>
+            <button type="submit" id="btnSubmitNote" class="btn btn--primary">Guardar nota</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Confirmación -->
+  <div class="modal-backdrop" id="confirmModalBackdrop" hidden>
+    <div class="modal modal--xs" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmModalTitle" aria-describedby="confirmModalText">
+      <header class="modal__header">
+        <h2 class="modal__title" id="confirmModalTitle">Confirmar acción</h2>
+      </header>
+      <div class="modal__body">
+        <p class="confirm-text" id="confirmModalText"></p>
+      </div>
+      <footer class="modal__footer">
+        <div class="modal__footer-right">
+          <button type="button" id="btnCancelConfirm" class="btn btn--secondary">Cancelar</button>
+          <button type="button" id="btnApproveConfirm" class="btn btn--danger">Confirmar</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Pantalla de Inicio de Sesión (Supabase Auth) -->
+  <div id="supabaseAuthOverlay" style="position:fixed; inset:0; z-index:9999; background:rgba(9,14,12,0.92); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; padding:16px;">
+    <div style="background:var(--bg-surface, #ffffff); color:var(--text-primary, #111827); border:1px solid var(--border-subtle, #e5e7eb); border-radius:16px; padding:32px; width:100%; max-width:400px; box-shadow:0 20px 40px rgba(0,0,0,0.35);">
+      <div style="margin-bottom:20px; text-align:center;">
+        <div style="font-weight:800; font-size:1.35rem; letter-spacing:0.04em; color:var(--emerald, #059669);">TEAMFLOW</div>
+        <p style="font-size:0.875rem; opacity:0.75; margin-top:4px;">Inicia sesión para acceder al espacio de trabajo</p>
+      </div>
+      <form id="supabaseLoginForm" style="display:flex; flex-direction:column; gap:14px;">
+        <div>
+          <label for="supaLoginEmail" class="form-label" style="display:block; margin-bottom:4px;">Correo electrónico</label>
+          <input type="email" id="supaLoginEmail" class="input" placeholder="usuario@servicio.gob.es" required autocomplete="email" style="width:100%;" />
+        </div>
+        <div>
+          <label for="supaLoginPassword" class="form-label" style="display:block; margin-bottom:4px;">Contraseña</label>
+          <input type="password" id="supaLoginPassword" class="input" placeholder="••••••••" required autocomplete="current-password" style="width:100%;" />
+        </div>
+        <p id="supaLoginError" style="color:#ef4444; font-size:0.82rem; margin:0;" hidden></p>
+        <button type="submit" id="btnSupaLoginSubmit" class="btn btn--primary" style="width:100%; justify-content:center; margin-top:4px;">
+          Entrar al espacio
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Notificaciones Toast -->
+  <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
+

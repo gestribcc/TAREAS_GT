@@ -1,0 +1,5666 @@
+/**
+ * @file app.js
+ * @description Controlador principal de TeamFlow (Fase 1).
+ *
+ * Toda la persistencia de registros, perfiles de equipo y configuración
+ * se realiza exclusivamente a través de las funciones asíncronas de storage.js.
+ */
+
+import {
+  storage,
+  ORG_STRUCTURE,
+  MAX_ATTACHMENT_BYTES,
+  NOTE_COLORS,
+  SUPABASE_NOTES_SQL,
+} from './storage.js';
+
+const STATUS_CONFIG = Object.freeze({
+  pendiente: { label: 'Pendiente', order: 0 },
+  en_progreso: { label: 'En progreso', order: 1 },
+  en_revision: { label: 'En revisión', order: 2 },
+  resuelto: { label: 'Resuelto', order: 3 },
+});
+
+const PRIORITY_CONFIG = Object.freeze({
+  critica: { label: 'Crítica', weight: 4 },
+  alta: { label: 'Alta', weight: 3 },
+  media: { label: 'Media', weight: 2 },
+  baja: { label: 'Baja', weight: 1 },
+});
+
+const TYPE_CONFIG = Object.freeze({
+  tarea: { label: 'Tarea' },
+  incidencia: { label: 'Incidencia' },
+});
+
+const PHASE_COLORS = Object.freeze({
+  pendiente: 'var(--status-pendiente)',
+  en_progreso: 'var(--status-en_progreso)',
+  en_revision: 'var(--status-en_revision)',
+  resuelto: 'var(--status-resuelto)',
+});
+
+const THEME_META = Object.freeze({
+  'esmeralda-nordica': { label: 'Esmeralda Nórdica', mode: 'light' },
+  'pizarra-suave': { label: 'Pizarra Suave', mode: 'dark' },
+  'arena-editorial': { label: 'Arena Editorial', mode: 'light' },
+  obsidiana: { label: 'Obsidiana', mode: 'dark' },
+});
+
+const ORG_LEVEL_META = Object.freeze({
+  jefe_servicio: { label: 'Jefe de Servicio', order: 0 },
+  jefe_seccion: { label: 'Jefe de Sección', order: 1 },
+  jefe_negociado: { label: 'Jefe de Negociado', order: 2 },
+  administrativo: { label: 'Personal Administrativo', order: 3 },
+});
+
+const ASSIGNMENT_MODE_META = Object.freeze({
+  titular: { label: 'Titular / Fijo' },
+  itinerante: { label: 'Itinerante' },
+  colaboracion: { label: 'Colaboración multi-sección' },
+});
+
+const ORG_SECTION_ORDER = Object.freeze([
+  'Dirección del Servicio',
+  'Gestión Tributaria',
+  'Inspección',
+  'Catastro',
+  'Apoyo transversal',
+]);
+
+const ENTITY_CATEGORY_META = Object.freeze({
+  ayuntamiento: { label: 'Ayuntamiento' },
+  elm: { label: 'E.L.M.' },
+  mancomunidad: { label: 'Mancomunidad' },
+  regantes: { label: 'Com. de Regantes' },
+  organismo: { label: 'Organismo / Adm.' },
+});
+
+const NOTE_CATEGORY_META = Object.freeze({
+  general: { label: 'General' },
+  recordatorio: { label: 'Recordatorio' },
+  llamada: { label: 'Llamada' },
+  reunion: { label: 'Reunión' },
+  idea: { label: 'Idea' },
+});
+
+const NOTE_COLOR_META = Object.freeze({
+  amarillo: { label: 'Amarillo' },
+  menta: { label: 'Menta' },
+  cielo: { label: 'Cielo' },
+  rosa: { label: 'Rosa' },
+  lavanda: { label: 'Lavanda' },
+  melocoton: { label: 'Melocotón' },
+});
+
+const SECTION_META = Object.freeze({
+  resumen: {
+    eyebrow: 'ESPACIO OPERATIVO · PANEL DE CONTROL',
+    title: 'Resumen del equipo',
+    subtitle: 'Indicadores agregados en tiempo real, evolución de tareas e incidencias por fase y accesos rápidos.',
+    ctaLabel: 'Nuevo registro',
+  },
+  tablero: {
+    eyebrow: 'EXPLORAR · TABLERO UNIFICADO',
+    title: 'Tablero de trabajo',
+    subtitle: 'Vista híbrida Kanban y Lista con todas las tareas e incidencias, filtros combinados y arrastrar y soltar.',
+    ctaLabel: 'Nuevo registro',
+  },
+  tareas: {
+    eyebrow: 'EXPLORAR · PLANIFICACIÓN',
+    title: 'Gestión de tareas',
+    subtitle: 'Seguimiento dedicado a entregables, documentación y tareas vinculadas a entidades delegantes.',
+    ctaLabel: 'Nueva tarea',
+  },
+  incidencias: {
+    eyebrow: 'EXPLORAR · ESTABILIDAD Y BUGS',
+    title: 'Centro de incidencias',
+    subtitle: 'Priorización de errores críticos, seguimiento de resolución y control de fechas límite.',
+    ctaLabel: 'Nueva incidencia',
+  },
+  notas: {
+    eyebrow: 'EXPLORAR · CORCHO DE NOTAS RÁPIDAS',
+    title: 'Notas Post-it',
+    subtitle: 'Apuntes rápidos, recordatorios, llamadas y borradores que puedes fijar, colorear, reordenar o convertir en tarea.',
+    ctaLabel: 'Nueva nota',
+  },
+  equipo: {
+    eyebrow: 'ORGANIZACIÓN · CARGA INDIVIDUAL',
+    title: 'Fichas del equipo',
+    subtitle: 'Consulta la ficha individual de cada miembro con sus tareas asignadas, avance y cambio rápido de estado.',
+    ctaLabel: 'Nuevo registro',
+  },
+  colaboradores: {
+    eyebrow: 'ORGANIZACIÓN · DIRECTORIO Y CAPACIDAD',
+    title: 'Colaboradores',
+    subtitle: 'Directorio de miembros internos y colaboradores externos con distribución de carga activa.',
+    ctaLabel: 'Nuevo registro',
+  },
+  entidades: {
+    eyebrow: 'ORGANIZACIÓN · ADMINISTRACIONES DELEGANTES',
+    title: 'Entidades',
+    subtitle: 'Ayuntamientos y organismos que delegan la gestión de sus impuestos, vinculables directamente desde cada tarea.',
+    ctaLabel: 'Nueva tarea',
+  },
+  configuracion: {
+    eyebrow: 'SISTEMA · PERSISTENCIA Y PREFERENCIAS',
+    title: 'Configuración',
+    subtitle: 'Personaliza el espacio de trabajo, gestiona copias JSON y revisa la arquitectura desacoplada.',
+    ctaLabel: 'Nuevo registro',
+  },
+});
+
+const AVATAR_PALETTE_DARK = [
+  { bg: 'rgba(30, 215, 96, 0.18)', fg: '#4ade80' },
+  { bg: 'rgba(56, 189, 248, 0.18)', fg: '#7dd3fc' },
+  { bg: 'rgba(250, 204, 21, 0.18)', fg: '#fde047' },
+  { bg: 'rgba(244, 114, 182, 0.18)', fg: '#f9a8d4' },
+  { bg: 'rgba(45, 212, 191, 0.18)', fg: '#5eead4' },
+  { bg: 'rgba(251, 146, 60, 0.18)', fg: '#fdba74' },
+];
+
+const AVATAR_PALETTE_LIGHT = [
+  { bg: 'rgba(5, 150, 105, 0.14)', fg: '#047857' },
+  { bg: 'rgba(2, 132, 199, 0.14)', fg: '#0369a1' },
+  { bg: 'rgba(202, 138, 4, 0.15)', fg: '#a16207' },
+  { bg: 'rgba(219, 39, 119, 0.13)', fg: '#be185d' },
+  { bg: 'rgba(15, 118, 110, 0.14)', fg: '#0f766e' },
+  { bg: 'rgba(234, 88, 12, 0.14)', fg: '#c2410c' },
+];
+
+const state = {
+  items: [],
+  profiles: [],
+  entities: [],
+  notes: [],
+  settings: {
+    defaultView: 'kanban',
+    workspaceName: 'TeamFlow',
+    workspaceTagline: 'Gestión operativa de equipo',
+    compactCards: false,
+    theme: 'esmeralda-nordica',
+  },
+  section: 'resumen',
+  view: 'kanban',
+  chartType: 'all',
+  chartRange: 14,
+  chartPhases: {
+    pendiente: true,
+    en_progreso: true,
+    en_revision: true,
+    resuelto: true,
+  },
+  filters: {
+    query: '',
+    type: 'all',
+    assignee: 'all',
+    entity: 'all',
+    priority: 'all',
+    status: 'all',
+  },
+  noteSearch: '',
+  noteScope: 'active',
+  noteCategoryFilter: 'all',
+  noteColorFilter: 'all',
+  quickNoteColor: 'amarillo',
+  quickNotePinned: false,
+  editingNoteId: null,
+  draggedNoteId: null,
+  teamSearch: '',
+  teamFilterSection: 'all',
+  teamFilterLevel: 'all',
+  teamFilterMode: 'all',
+  collabFilter: 'all',
+  collabSearch: '',
+  collabFilterSection: 'all',
+  entitySearch: '',
+  entityFilter: 'with_tasks',
+  memberDetailName: null,
+  memberDetailTaskFilter: 'all',
+  memberDetailView: 'list',
+  editingId: null,
+  editingProfileId: null,
+  editingEntityId: null,
+  editingSubtask: null,
+  draftSubtasks: [],
+  draftAttachments: [],
+  removedAttachmentKeys: [],
+  previewDocUrl: null,
+  previewDocMeta: null,
+  confirmAction: null,
+  draggedItemId: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+const dom = {
+  appLayout: $('appLayout'),
+  sidebar: $('sidebar'),
+  sidebarOverlay: $('sidebarOverlay'),
+  sidebarWorkspaceName: $('sidebarWorkspaceName'),
+  sidebarWorkspaceTagline: $('sidebarWorkspaceTagline'),
+  sidebarThemeName: $('sidebarThemeName'),
+  btnOpenSidebar: $('btnOpenSidebar'),
+  btnCloseSidebar: $('btnCloseSidebar'),
+  navCountResumen: $('navCountResumen'),
+  navCountTareas: $('navCountTareas'),
+  navCountIncidencias: $('navCountIncidencias'),
+  navCountNotas: $('navCountNotas'),
+  navCountEquipo: $('navCountEquipo'),
+  navCountColaboradores: $('navCountColaboradores'),
+  navCountEntidades: $('navCountEntidades'),
+
+  // Cabecera
+  pageEyebrow: $('pageEyebrow'),
+  pageTitle: $('pageTitle'),
+  pageSubtitle: $('pageSubtitle'),
+  btnNewItem: $('btnNewItem'),
+  btnNewItemLabel: $('btnNewItemLabel'),
+  btnQuickImport: $('btnQuickImport'),
+  btnQuickExport: $('btnQuickExport'),
+  importFileInput: $('importFileInput'),
+
+  // Secciones
+  sectionResumen: $('sectionResumen'),
+  sectionBoard: $('sectionBoard'),
+  sectionNotas: $('sectionNotas'),
+  sectionEquipo: $('sectionEquipo'),
+  sectionColaboradores: $('sectionColaboradores'),
+  sectionEntidades: $('sectionEntidades'),
+  sectionConfiguracion: $('sectionConfiguracion'),
+
+  // Sección Resumen (Dashboard + Gráfica de líneas)
+  dashTotal: $('dashTotal'),
+  dashTotalMeta: $('dashTotalMeta'),
+  dashCriticalCard: $('dashCriticalCard'),
+  dashCritical: $('dashCritical'),
+  dashCriticalMeta: $('dashCriticalMeta'),
+  dashActive: $('dashActive'),
+  dashActiveMeta: $('dashActiveMeta'),
+  dashResolutionPct: $('dashResolutionPct'),
+  dashCompleted: $('dashCompleted'),
+  dashProgressBar: $('dashProgressBar'),
+  dashProgressFill: $('dashProgressFill'),
+  dashSubtasksMeta: $('dashSubtasksMeta'),
+  btnDashNewTask: $('btnDashNewTask'),
+  btnDashNewBug: $('btnDashNewBug'),
+  chartTypeSwitch: $('chartTypeSwitch'),
+  chartRangeSwitch: $('chartRangeSwitch'),
+  chartPhaseLegend: $('chartPhaseLegend'),
+  phaseLineChartWrap: $('phaseLineChartWrap'),
+  chartTooltip: $('chartTooltip'),
+  dashPhaseBars: $('dashPhaseBars'),
+  dashPriorityPills: $('dashPriorityPills'),
+  dashUrgentList: $('dashUrgentList'),
+  dashTopLoad: $('dashTopLoad'),
+
+  // Tablero & Vista
+  btnViewKanban: $('btnViewKanban'),
+  btnViewList: $('btnViewList'),
+  kanbanBoard: $('kanbanBoard'),
+  listView: $('listView'),
+  listTableBody: $('listTableBody'),
+
+  // Métricas
+  metricTotalLabel: $('metricTotalLabel'),
+  metricTotal: $('metricTotal'),
+  metricTotalMeta: $('metricTotalMeta'),
+  metricCriticalCard: $('metricCriticalCard'),
+  metricCritical: $('metricCritical'),
+  metricCriticalMeta: $('metricCriticalMeta'),
+  metricCompleted: $('metricCompleted'),
+  metricCompletedPct: $('metricCompletedPct'),
+  metricProgressBar: $('metricProgressBar'),
+  metricProgressFill: $('metricProgressFill'),
+
+  // Filtros tablero
+  searchInput: $('searchInput'),
+  filterTypeGroup: $('filterTypeGroup'),
+  filterType: $('filterType'),
+  filterAssignee: $('filterAssignee'),
+  filterEntity: $('filterEntity'),
+  filterPriority: $('filterPriority'),
+  btnClearFilters: $('btnClearFilters'),
+  resultsCounter: $('resultsCounter'),
+  statusQuickFilterBar: $('statusQuickFilterBar'),
+  statusFilterCountAll: $('statusFilterCountAll'),
+  statusFilterCountPendiente: $('statusFilterCountPendiente'),
+  statusFilterCountEnProgreso: $('statusFilterCountEnProgreso'),
+  statusFilterCountEnRevision: $('statusFilterCountEnRevision'),
+  statusFilterCountResuelto: $('statusFilterCountResuelto'),
+  statusFilterHint: $('statusFilterHint'),
+
+  // Sección Equipo
+  orgHierarchyBanner: $('orgHierarchyBanner'),
+  teamSearchInput: $('teamSearchInput'),
+  teamFilterSection: $('teamFilterSection'),
+  teamFilterLevel: $('teamFilterLevel'),
+  teamFilterMode: $('teamFilterMode'),
+  btnAddProfileFromTeam: $('btnAddProfileFromTeam'),
+  memberSheetsGrid: $('memberSheetsGrid'),
+
+  // Sección Colaboradores
+  collabTotal: $('collabTotal'),
+  collabInternal: $('collabInternal'),
+  collabExternal: $('collabExternal'),
+  collabAvgLoad: $('collabAvgLoad'),
+  collabSearchInput: $('collabSearchInput'),
+  collabFilterSection: $('collabFilterSection'),
+  collabList: $('collabList'),
+  btnAddProfileFromCollab: $('btnAddProfileFromCollab'),
+
+  // Sección Entidades
+  entTotal: $('entTotal'),
+  entMunicipal: $('entMunicipal'),
+  entMunicipalMeta: $('entMunicipalMeta'),
+  entOtherAdm: $('entOtherAdm'),
+  entOtherAdmMeta: $('entOtherAdmMeta'),
+  entWithTasks: $('entWithTasks'),
+  entWithTasksMeta: $('entWithTasksMeta'),
+  entitiesResultsCounter: $('entitiesResultsCounter'),
+  btnAddEntity: $('btnAddEntity'),
+  entitySearchInput: $('entitySearchInput'),
+  entitiesTableBody: $('entitiesTableBody'),
+
+  // Sección Configuración
+  settingsForm: $('settingsForm'),
+  settingWorkspaceName: $('settingWorkspaceName'),
+  settingWorkspaceTagline: $('settingWorkspaceTagline'),
+  settingDefaultView: $('settingDefaultView'),
+  settingCompactCards: $('settingCompactCards'),
+  settingsItemsCount: $('settingsItemsCount'),
+  settingsProfilesCount: $('settingsProfilesCount'),
+  settingsEntitiesCount: $('settingsEntitiesCount'),
+  settingsNotesCount: $('settingsNotesCount'),
+  btnSettingsDownloadHtml: $('btnSettingsDownloadHtml'),
+  btnSettingsExport: $('btnSettingsExport'),
+  btnSettingsImport: $('btnSettingsImport'),
+  btnSettingsClearAll: $('btnSettingsClearAll'),
+  btnSettingsReset: $('btnSettingsReset'),
+
+  // Sección Notas Post-it
+  notesLocalBanner: $('notesLocalBanner'),
+  btnCopyNotesSql: $('btnCopyNotesSql'),
+  btnSyncNotesSupabase: $('btnSyncNotesSupabase'),
+  noteQuickForm: $('noteQuickForm'),
+  noteQuickTitle: $('noteQuickTitle'),
+  noteQuickContent: $('noteQuickContent'),
+  noteQuickCategory: $('noteQuickCategory'),
+  noteQuickColorGroup: $('noteQuickColorGroup'),
+  btnNoteQuickPin: $('btnNoteQuickPin'),
+  btnOpenFullNoteModal: $('btnOpenFullNoteModal'),
+  noteSearchInput: $('noteSearchInput'),
+  noteScopeSwitch: $('noteScopeSwitch'),
+  noteCategoryFilter: $('noteCategoryFilter'),
+  noteColorFilterGroup: $('noteColorFilterGroup'),
+  notesResultsCounter: $('notesResultsCounter'),
+  notesPinnedBlock: $('notesPinnedBlock'),
+  notesPinnedCount: $('notesPinnedCount'),
+  notesPinnedGrid: $('notesPinnedGrid'),
+  notesOtherBlock: $('notesOtherBlock'),
+  notesOtherHeader: $('notesOtherHeader'),
+  notesOtherLabel: $('notesOtherLabel'),
+  notesOtherCount: $('notesOtherCount'),
+  notesGrid: $('notesGrid'),
+  notesEmptyState: $('notesEmptyState'),
+  notesEmptyTitle: $('notesEmptyTitle'),
+  notesEmptyDesc: $('notesEmptyDesc'),
+
+  // Modal Nota Post-it
+  noteModalBackdrop: $('noteModalBackdrop'),
+  noteModal: $('noteModal'),
+  noteModalTitle: $('noteModalTitle'),
+  noteModalSubtitle: $('noteModalSubtitle'),
+  noteForm: $('noteForm'),
+  noteId: $('noteId'),
+  noteColorInput: $('noteColorInput'),
+  noteTitleInput: $('noteTitleInput'),
+  noteContentInput: $('noteContentInput'),
+  noteContentError: $('noteContentError'),
+  noteModalColorGroup: $('noteModalColorGroup'),
+  noteCategoryInput: $('noteCategoryInput'),
+  noteEntityPicker: $('noteEntityPicker'),
+  noteEntityCode: $('noteEntityCode'),
+  noteEntitySearch: $('noteEntitySearch'),
+  noteEntityDropdown: $('noteEntityDropdown'),
+  noteEntityHint: $('noteEntityHint'),
+  btnClearNoteEntity: $('btnClearNoteEntity'),
+  notePinnedInput: $('notePinnedInput'),
+  noteArchivedToggleWrap: $('noteArchivedToggleWrap'),
+  noteArchivedInput: $('noteArchivedInput'),
+  btnCloseNoteModal: $('btnCloseNoteModal'),
+  btnCancelNoteModal: $('btnCancelNoteModal'),
+  btnDeleteNoteModal: $('btnDeleteNoteModal'),
+  btnConvertNoteToTask: $('btnConvertNoteToTask'),
+  btnSubmitNote: $('btnSubmitNote'),
+
+  // Modal Item
+  itemModalBackdrop: $('itemModalBackdrop'),
+  itemModalTitle: $('itemModalTitle'),
+  itemModalSubtitle: $('itemModalSubtitle'),
+  itemForm: $('itemForm'),
+  itemId: $('itemId'),
+  typeTarea: $('typeTarea'),
+  typeIncidencia: $('typeIncidencia'),
+  itemTitle: $('itemTitle'),
+  itemTitleError: $('itemTitleError'),
+  itemDescription: $('itemDescription'),
+  itemAssignee: $('itemAssignee'),
+  itemAssigneeError: $('itemAssigneeError'),
+  btnToggleInlineMember: $('btnToggleInlineMember'),
+  inlineMemberBox: $('inlineMemberBox'),
+  inlineMemberInput: $('inlineMemberInput'),
+  btnSaveInlineMember: $('btnSaveInlineMember'),
+  itemEntityCombobox: $('itemEntityCombobox'),
+  itemEntityCode: $('itemEntityCode'),
+  itemEntitySearch: $('itemEntitySearch'),
+  itemEntityDropdown: $('itemEntityDropdown'),
+  itemEntityHint: $('itemEntityHint'),
+  btnClearItemEntity: $('btnClearItemEntity'),
+  itemPriority: $('itemPriority'),
+  itemStatus: $('itemStatus'),
+  itemDueDate: $('itemDueDate'),
+  modalSubtasksList: $('modalSubtasksList'),
+  modalSubtaskInput: $('modalSubtaskInput'),
+  modalSubtaskComment: $('modalSubtaskComment'),
+  modalSubtaskStatus: $('modalSubtaskStatus'),
+  modalSubtaskDueDate: $('modalSubtaskDueDate'),
+  modalSubtaskCount: $('modalSubtaskCount'),
+  btnAddModalSubtask: $('btnAddModalSubtask'),
+  modalAttachmentCount: $('modalAttachmentCount'),
+  modalAttachmentsBox: $('modalAttachmentsBox'),
+  attachmentDropzone: $('attachmentDropzone'),
+  itemAttachmentInput: $('itemAttachmentInput'),
+  btnAddAttachments: $('btnAddAttachments'),
+  modalAttachmentsList: $('modalAttachmentsList'),
+  btnCloseItemModal: $('btnCloseItemModal'),
+  btnCancelItemModal: $('btnCancelItemModal'),
+  btnDeleteFromModal: $('btnDeleteFromModal'),
+  btnSubmitItem: $('btnSubmitItem'),
+
+  // Modal Perfil
+  profileModalBackdrop: $('profileModalBackdrop'),
+  profileModalTitle: $('profileModalTitle'),
+  profileForm: $('profileForm'),
+  profileId: $('profileId'),
+  profileName: $('profileName'),
+  profileEmployeeCode: $('profileEmployeeCode'),
+  profileRole: $('profileRole'),
+  profileKind: $('profileKind'),
+  profileSpecialty: $('profileSpecialty'),
+  profileEmail: $('profileEmail'),
+  profilePhone: $('profilePhone'),
+  profileExtension: $('profileExtension'),
+  profilePositionLevel: $('profilePositionLevel'),
+  profileSectionUnit: $('profileSectionUnit'),
+  profileNegociadoUnit: $('profileNegociadoUnit'),
+  profileAssignmentMode: $('profileAssignmentMode'),
+  profileReportsTo: $('profileReportsTo'),
+  profileCollabSections: $('profileCollabSections'),
+  btnCloseProfileModal: $('btnCloseProfileModal'),
+  btnCancelProfileModal: $('btnCancelProfileModal'),
+  btnDeleteProfile: $('btnDeleteProfile'),
+
+  // Modal Ficha Detallada Miembro
+  memberDetailBackdrop: $('memberDetailBackdrop'),
+  memberDetailAvatar: $('memberDetailAvatar'),
+  memberDetailName: $('memberDetailName'),
+  memberDetailEmployeeCode: $('memberDetailEmployeeCode'),
+  memberDetailLevelBadge: $('memberDetailLevelBadge'),
+  memberDetailKind: $('memberDetailKind'),
+  memberDetailMeta: $('memberDetailMeta'),
+  memberDetailContact: $('memberDetailContact'),
+  memberDetailKpis: $('memberDetailKpis'),
+  memberDetailList: $('memberDetailList'),
+  btnMemberViewList: $('btnMemberViewList'),
+  btnMemberViewKanban: $('btnMemberViewKanban'),
+  btnCloseMemberDetail: $('btnCloseMemberDetail'),
+  btnDoneMemberDetail: $('btnDoneMemberDetail'),
+  btnAssignToMemberDetail: $('btnAssignToMemberDetail'),
+  btnEditMemberFromDetail: $('btnEditMemberFromDetail'),
+
+  // Modal Editar Subtarea
+  subtaskModalBackdrop: $('subtaskModalBackdrop'),
+  subtaskModalTitle: $('subtaskModalTitle'),
+  subtaskModalSubtitle: $('subtaskModalSubtitle'),
+  subtaskEditForm: $('subtaskEditForm'),
+  subtaskEditTitle: $('subtaskEditTitle'),
+  subtaskEditComment: $('subtaskEditComment'),
+  subtaskEditStatus: $('subtaskEditStatus'),
+  subtaskEditDueDate: $('subtaskEditDueDate'),
+  btnCloseSubtaskModal: $('btnCloseSubtaskModal'),
+  btnCancelSubtaskModal: $('btnCancelSubtaskModal'),
+  btnDeleteSubtaskFromModal: $('btnDeleteSubtaskFromModal'),
+
+  // Modal Descargar / Copiar HTML
+  htmlExportModalBackdrop: $('htmlExportModalBackdrop'),
+  htmlExportFilename: $('htmlExportFilename'),
+  htmlExportSize: $('htmlExportSize'),
+  htmlExportStats: $('htmlExportStats'),
+  htmlExportLines: $('htmlExportLines'),
+  htmlExportCode: $('htmlExportCode'),
+  htmlExportStatus: $('htmlExportStatus'),
+  btnCloseHtmlExportModal: $('btnCloseHtmlExportModal'),
+  btnDoneHtmlExportModal: $('btnDoneHtmlExportModal'),
+  btnSaveHtmlFile: $('btnSaveHtmlFile'),
+  btnCopyHtmlCode: $('btnCopyHtmlCode'),
+  btnCopyHtmlCodeLabel: $('btnCopyHtmlCodeLabel'),
+  btnSelectAllHtmlCode: $('btnSelectAllHtmlCode'),
+
+  // Modal Crear / Editar Entidad
+  entityModalBackdrop: $('entityModalBackdrop'),
+  entityModalTitle: $('entityModalTitle'),
+  entityModalSubtitle: $('entityModalSubtitle'),
+  entityForm: $('entityForm'),
+  entityEditId: $('entityEditId'),
+  entityCodeInput: $('entityCodeInput'),
+  entityCategoryInput: $('entityCategoryInput'),
+  entityNameInput: $('entityNameInput'),
+  entityNotesInput: $('entityNotesInput'),
+  entityActiveInput: $('entityActiveInput'),
+  entityFormError: $('entityFormError'),
+  btnCloseEntityModal: $('btnCloseEntityModal'),
+  btnCancelEntityModal: $('btnCancelEntityModal'),
+  btnDeleteEntity: $('btnDeleteEntity'),
+  btnSubmitEntity: $('btnSubmitEntity'),
+
+  // Modal Visor de Documento Adjunto
+  docPreviewBackdrop: $('docPreviewBackdrop'),
+  docPreviewTitle: $('docPreviewTitle'),
+  docPreviewMeta: $('docPreviewMeta'),
+  docPreviewBody: $('docPreviewBody'),
+  btnDownloadPreviewDoc: $('btnDownloadPreviewDoc'),
+  btnCloseDocPreview: $('btnCloseDocPreview'),
+  btnDoneDocPreview: $('btnDoneDocPreview'),
+
+  // Modal Confirmación
+  confirmModalBackdrop: $('confirmModalBackdrop'),
+  confirmModalTitle: $('confirmModalTitle'),
+  confirmModalText: $('confirmModalText'),
+  btnCancelConfirm: $('btnCancelConfirm'),
+  btnApproveConfirm: $('btnApproveConfirm'),
+
+  toastRegion: $('toastRegion'),
+};
+
+/* ==========================================================================
+   Utilidades
+   ========================================================================== */
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function normalizeSearchText(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function getEntityByCode(code) {
+  if (!code) return null;
+  const clean = String(code).trim().toLowerCase();
+  return state.entities.find((e) => e.code.toLowerCase() === clean) || null;
+}
+
+function getEntityCategoryLabel(catKey) {
+  return ENTITY_CATEGORY_META[catKey]?.label || 'Entidad';
+}
+
+function getItemEntityDisplay(item) {
+  if (!item?.entityCode && !item?.entityName) return null;
+  const match = item.entityCode ? getEntityByCode(item.entityCode) : null;
+  const code = match?.code || item.entityCode || '';
+  const name = match?.name || item.entityName || '';
+  if (!code && !name) return null;
+  return { code, name };
+}
+
+function buildEntityChipHtml(item, { extraClass = '' } = {}) {
+  const ent = getItemEntityDisplay(item);
+  if (!ent) return '';
+  const label = ent.code ? `${ent.code} · ${ent.name}` : ent.name;
+  return `
+    <span class="entity-chip ${extraClass}" title="Entidad vinculada: ${escapeHtml(label)}">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0">
+        <line x1="3" y1="22" x2="21" y2="22"></line>
+        <line x1="6" y1="18" x2="6" y2="11"></line>
+        <line x1="10" y1="18" x2="10" y2="11"></line>
+        <line x1="14" y1="18" x2="14" y2="11"></line>
+        <line x1="18" y1="18" x2="18" y2="11"></line>
+        <polygon points="12 2 20 7 4 7"></polygon>
+      </svg>
+      ${ent.code ? `<span class="entity-chip__code">${escapeHtml(ent.code)}</span>` : ''}
+      <span class="entity-chip__name">${escapeHtml(ent.name)}</span>
+    </span>
+  `;
+}
+
+function syncEntityFilterSelect() {
+  if (!dom.filterEntity) return;
+  const current = state.filters.entity || 'all';
+  const taskCounts = new Map();
+  for (const item of state.items) {
+    if (item.entityCode) {
+      taskCounts.set(item.entityCode, (taskCounts.get(item.entityCode) || 0) + 1);
+    }
+  }
+
+  const linkedEntities = state.entities.filter((e) => taskCounts.has(e.code));
+  const otherEntities = state.entities.filter((e) => !taskCounts.has(e.code));
+
+  const options = [
+    '<option value="all">Entidad: Todas</option>',
+    '<option value="__with__">Con entidad vinculada</option>',
+    '<option value="__none__">Sin entidad (generales)</option>',
+  ];
+
+  if (linkedEntities.length > 0) {
+    options.push(
+      `<optgroup label="Con tareas vinculadas (${linkedEntities.length})">${linkedEntities
+        .map(
+          (e) =>
+            `<option value="${escapeHtml(e.code)}">${escapeHtml(e.code)} · ${escapeHtml(e.name)} (${taskCounts.get(e.code)})</option>`
+        )
+        .join('')}</optgroup>`
+    );
+  }
+
+  if (otherEntities.length > 0) {
+    options.push(
+      `<optgroup label="Resto del catálogo (${otherEntities.length})">${otherEntities
+        .map((e) => `<option value="${escapeHtml(e.code)}">${escapeHtml(e.code)} · ${escapeHtml(e.name)}</option>`)
+        .join('')}</optgroup>`
+    );
+  }
+
+  dom.filterEntity.innerHTML = options.join('');
+  const exists =
+    current === 'all' ||
+    current === '__with__' ||
+    current === '__none__' ||
+    state.entities.some((e) => e.code === current);
+  state.filters.entity = exists ? current : 'all';
+  dom.filterEntity.value = state.filters.entity;
+}
+
+function getTodayIso() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function getDefaultDueDateIso(daysFromNow = 7) {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromNow);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function isOverdue(item) {
+  return Boolean(item.dueDate) && item.status !== 'resuelto' && item.dueDate < getTodayIso();
+}
+
+function getInitials(name) {
+  const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function isLightThemeActive() {
+  const activeKey = state.settings.theme || 'esmeralda-nordica';
+  return THEME_META[activeKey]?.mode === 'light';
+}
+
+function getAvatarColors(name) {
+  const palette = isLightThemeActive() ? AVATAR_PALETTE_LIGHT : AVATAR_PALETTE_DARK;
+  let hash = 0;
+  for (const ch of String(name ?? '')) {
+    hash = (hash * 31 + ch.charCodeAt(0)) % palette.length;
+  }
+  return palette[Math.abs(hash) % palette.length];
+}
+
+function showToast(message, { variant = 'default' } = {}) {
+  const toast = document.createElement('div');
+  toast.className = `toast ${variant === 'error' ? 'toast--error' : ''}`;
+  toast.textContent = message;
+  dom.toastRegion.appendChild(toast);
+  window.setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateY(6px)';
+    toast.style.transition = 'opacity 160ms ease, transform 160ms ease';
+    window.setTimeout(() => toast.remove(), 170);
+  }, 2800);
+}
+
+function sortItems(items) {
+  return [...items].sort((a, b) => {
+    const prioDiff = (PRIORITY_CONFIG[b.priority]?.weight ?? 0) - (PRIORITY_CONFIG[a.priority]?.weight ?? 0);
+    if (prioDiff !== 0) return prioDiff;
+    const dateA = a.dueDate || '9999-12-31';
+    const dateB = b.dueDate || '9999-12-31';
+    if (dateA !== dateB) return dateA.localeCompare(dateB);
+    return String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''));
+  });
+}
+
+function buildStatusOptionsHtml(currentStatus) {
+  return Object.entries(STATUS_CONFIG)
+    .map(
+      ([value, meta]) =>
+        `<option value="${value}" ${value === currentStatus ? 'selected' : ''}>${escapeHtml(meta.label)}</option>`
+    )
+    .join('');
+}
+
+function getCombinedProfiles() {
+  const map = new Map();
+  for (const p of state.profiles) {
+    map.set(p.name.toLowerCase(), { ...p });
+  }
+  for (const item of state.items) {
+    if (item.assignee && !map.has(item.assignee.toLowerCase())) {
+      map.set(item.assignee.toLowerCase(), {
+        id: `auto-${item.assignee}`,
+        name: item.assignee,
+        role: 'Personal Administrativo',
+        kind: 'equipo',
+        email: '',
+        specialty: 'General',
+        positionLevel: 'administrativo',
+        sectionUnit: 'Apoyo transversal',
+        negociadoUnit: 'Itinerante entre varias secciones',
+        assignmentMode: 'itinerante',
+        collaboratingSections: [],
+        reportsTo: 'Jefatura de Sección',
+      });
+    }
+  }
+  return [...map.values()].sort((a, b) => {
+    // 1. Jefe de Servicio siempre en cabecera
+    const aServ = a.positionLevel === 'jefe_servicio' ? 0 : 1;
+    const bServ = b.positionLevel === 'jefe_servicio' ? 0 : 1;
+    if (aServ !== bServ) return aServ - bServ;
+
+    // 2. Personal administrativo al final del organigrama
+    const aAdmin = a.positionLevel === 'administrativo' ? 1 : 0;
+    const bAdmin = b.positionLevel === 'administrativo' ? 1 : 0;
+    if (aAdmin !== bAdmin) return aAdmin - bAdmin;
+
+    // 3. Agrupar por Sección según el orden orgánico
+    const secA = ORG_SECTION_ORDER.indexOf(a.sectionUnit);
+    const secB = ORG_SECTION_ORDER.indexOf(b.sectionUnit);
+    const normSecA = secA === -1 ? 99 : secA;
+    const normSecB = secB === -1 ? 99 : secB;
+    if (normSecA !== normSecB) return normSecA - normSecB;
+
+    // 4. Dentro de la sección, Jefe de Sección antes que Jefes de Negociado
+    const lvlA = ORG_LEVEL_META[a.positionLevel]?.order ?? 9;
+    const lvlB = ORG_LEVEL_META[b.positionLevel]?.order ?? 9;
+    if (lvlA !== lvlB) return lvlA - lvlB;
+
+    return a.name.localeCompare(b.name, 'es');
+  });
+}
+
+/* ==========================================================================
+   Navegación Sidebar, Temas & Preferencias
+   ========================================================================== */
+
+function applyTheme(themeKey) {
+  const resolved = THEME_META[themeKey] ? themeKey : 'esmeralda-nordica';
+  document.documentElement.dataset.theme = resolved;
+
+  if (dom.sidebarThemeName) {
+    dom.sidebarThemeName.textContent = THEME_META[resolved].label;
+  }
+
+  document.querySelectorAll('[data-theme-select]').forEach((btn) => {
+    const active = btn.dataset.themeSelect === resolved;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+
+async function handleThemeSelect(themeKey) {
+  if (!THEME_META[themeKey] || state.settings.theme === themeKey) return;
+  try {
+    state.settings = await storage.saveSettings({ theme: themeKey });
+    applyTheme(state.settings.theme);
+    renderAll();
+    showToast(`Tema cambiado a ${THEME_META[state.settings.theme].label}`);
+  } catch (error) {
+    showToast(error.message || 'No se pudo guardar el tema.', { variant: 'error' });
+  }
+}
+
+function applySettingsToUi() {
+  applyTheme(state.settings.theme);
+  dom.sidebarWorkspaceName.textContent = (state.settings.workspaceName || 'TeamFlow').toUpperCase();
+  dom.sidebarWorkspaceTagline.textContent = (state.settings.workspaceTagline || 'GESTIÓN OPERATIVA DE EQUIPO').toUpperCase();
+  dom.appLayout.classList.toggle('is-compact', Boolean(state.settings.compactCards));
+
+  dom.settingWorkspaceName.value = state.settings.workspaceName || 'TeamFlow';
+  dom.settingWorkspaceTagline.value = state.settings.workspaceTagline || '';
+  dom.settingDefaultView.value = state.settings.defaultView || 'kanban';
+  dom.settingCompactCards.checked = Boolean(state.settings.compactCards);
+}
+
+function syncEntityFilterPills() {
+  document.querySelectorAll('[data-entity-filter]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.entityFilter === state.entityFilter);
+  });
+}
+
+function setActiveSection(sectionKey) {
+  if (!SECTION_META[sectionKey]) return;
+  const prevSection = state.section;
+  state.section = sectionKey;
+
+  // Al acceder a Entidades desde otra sección, activar por defecto el filtro "Con tareas"
+  if (sectionKey === 'entidades' && prevSection !== 'entidades') {
+    state.entityFilter = 'with_tasks';
+    state.entitySearch = '';
+    if (dom.entitySearchInput) dom.entitySearchInput.value = '';
+    syncEntityFilterPills();
+  }
+
+  // Cerrar sidebar en móvil al navegar
+  closeMobileSidebar();
+
+  // Actualizar estado activo en navegación lateral
+  document.querySelectorAll('.nav-item[data-section]').forEach((btn) => {
+    const active = btn.dataset.section === sectionKey;
+    btn.classList.toggle('is-active', active);
+    if (active) {
+      btn.setAttribute('aria-current', 'page');
+    } else {
+      btn.removeAttribute('aria-current');
+    }
+  });
+
+  // Actualizar cabecera contextual
+  const meta = SECTION_META[sectionKey];
+  dom.pageEyebrow.textContent = meta.eyebrow;
+  dom.pageTitle.textContent = meta.title;
+  dom.pageSubtitle.textContent = meta.subtitle;
+  dom.btnNewItemLabel.textContent = meta.ctaLabel;
+
+  // Mostrar/ocultar secciones
+  dom.sectionResumen.hidden = sectionKey !== 'resumen';
+  const isBoardSection = ['tablero', 'tareas', 'incidencias'].includes(sectionKey);
+  dom.sectionBoard.hidden = !isBoardSection;
+  if (dom.sectionNotas) dom.sectionNotas.hidden = sectionKey !== 'notas';
+  dom.sectionEquipo.hidden = sectionKey !== 'equipo';
+  dom.sectionColaboradores.hidden = sectionKey !== 'colaboradores';
+  dom.sectionEntidades.hidden = sectionKey !== 'entidades';
+  dom.sectionConfiguracion.hidden = sectionKey !== 'configuracion';
+
+  // Ocultar filtro redundante de tipo cuando ya estamos dentro de Tareas o Incidencias
+  dom.filterTypeGroup.hidden = sectionKey !== 'tablero';
+
+  renderAll();
+}
+
+function openMobileSidebar() {
+  dom.sidebar.classList.add('is-open');
+  dom.sidebarOverlay.hidden = false;
+}
+
+function closeMobileSidebar() {
+  dom.sidebar.classList.remove('is-open');
+  dom.sidebarOverlay.hidden = true;
+}
+
+function updateSidebarCounts() {
+  const total = state.items.length;
+  const openTasks = state.items.filter((i) => i.type === 'tarea' && i.status !== 'resuelto').length;
+  const openBugs = state.items.filter((i) => i.type === 'incidencia' && i.status !== 'resuelto').length;
+  const critOpen = state.items.filter(
+    (i) => i.type === 'incidencia' && i.priority === 'critica' && i.status !== 'resuelto'
+  ).length;
+  const activeNotesCount = state.notes.filter((n) => !n.archived).length;
+  const profiles = getCombinedProfiles();
+  const externalCount = profiles.filter((p) => p.kind === 'colaborador').length;
+
+  dom.navCountResumen.textContent = String(total);
+  dom.navCountTareas.textContent = String(openTasks);
+  dom.navCountIncidencias.textContent = String(openBugs);
+  dom.navCountIncidencias.classList.toggle('has-alert', critOpen > 0);
+  if (dom.navCountNotas) dom.navCountNotas.textContent = String(activeNotesCount);
+  dom.navCountEquipo.textContent = String(profiles.length);
+  dom.navCountColaboradores.textContent = String(externalCount);
+  if (dom.navCountEntidades) dom.navCountEntidades.textContent = String(state.entities.length);
+}
+
+/* ==========================================================================
+   Filtros, Métricas y Tablero (Tablero / Tareas / Incidencias)
+   ========================================================================== */
+
+function getScopedBoardItems() {
+  if (state.section === 'tareas') {
+    return state.items.filter((i) => i.type === 'tarea');
+  }
+  if (state.section === 'incidencias') {
+    return state.items.filter((i) => i.type === 'incidencia');
+  }
+  return state.items;
+}
+
+function hasActiveBoardFilters() {
+  const { query, type, assignee, entity, priority, status } = state.filters;
+  const typeActive = state.section === 'tablero' && type !== 'all';
+  return (
+    Boolean(query.trim()) ||
+    typeActive ||
+    assignee !== 'all' ||
+    entity !== 'all' ||
+    priority !== 'all' ||
+    status !== 'all'
+  );
+}
+
+function getBoardItemsWithoutStatusFilter() {
+  const scoped = getScopedBoardItems();
+  const query = normalizeSearchText(state.filters.query);
+
+  return scoped.filter((item) => {
+    if (state.section === 'tablero' && state.filters.type !== 'all' && item.type !== state.filters.type) {
+      return false;
+    }
+    if (state.filters.assignee !== 'all' && item.assignee !== state.filters.assignee) {
+      return false;
+    }
+    if (state.filters.entity === '__with__' && !item.entityCode) {
+      return false;
+    }
+    if (state.filters.entity === '__none__' && item.entityCode) {
+      return false;
+    }
+    if (
+      state.filters.entity !== 'all' &&
+      state.filters.entity !== '__with__' &&
+      state.filters.entity !== '__none__' &&
+      item.entityCode !== state.filters.entity
+    ) {
+      return false;
+    }
+    if (state.filters.priority !== 'all' && item.priority !== state.filters.priority) {
+      return false;
+    }
+    if (query) {
+      const ent = getItemEntityDisplay(item);
+      const haystack = normalizeSearchText(
+        `${item.code} ${item.title} ${item.description} ${item.assignee} ${ent ? `${ent.code} ${ent.name}` : ''}`
+      );
+      if (!haystack.includes(query)) return false;
+    }
+    return true;
+  });
+}
+
+function getFilteredBoardItems() {
+  const base = getBoardItemsWithoutStatusFilter();
+  if (state.filters.status && state.filters.status !== 'all') {
+    return base.filter((item) => item.status === state.filters.status);
+  }
+  return base;
+}
+
+function renderStatusFilterBar(itemsBeforeStatus) {
+  if (!dom.statusQuickFilterBar) return;
+
+  const counts = {
+    all: itemsBeforeStatus.length,
+    pendiente: 0,
+    en_progreso: 0,
+    en_revision: 0,
+    resuelto: 0,
+  };
+  const breakdown = {
+    all: { t: 0, b: 0 },
+    pendiente: { t: 0, b: 0 },
+    en_progreso: { t: 0, b: 0 },
+    en_revision: { t: 0, b: 0 },
+    resuelto: { t: 0, b: 0 },
+  };
+
+  for (const item of itemsBeforeStatus) {
+    const isTask = item.type === 'tarea';
+    breakdown.all[isTask ? 't' : 'b'] += 1;
+    if (item.status in counts) {
+      counts[item.status] += 1;
+      breakdown[item.status][isTask ? 't' : 'b'] += 1;
+    }
+  }
+
+  dom.statusFilterCountAll.textContent = String(counts.all);
+  dom.statusFilterCountPendiente.textContent = String(counts.pendiente);
+  dom.statusFilterCountEnProgreso.textContent = String(counts.en_progreso);
+  dom.statusFilterCountEnRevision.textContent = String(counts.en_revision);
+  dom.statusFilterCountResuelto.textContent = String(counts.resuelto);
+
+  const activeStatus = state.filters.status || 'all';
+  dom.statusQuickFilterBar.querySelectorAll('[data-status-filter]').forEach((btn) => {
+    const key = btn.dataset.statusFilter;
+    const isActive = key === activeStatus;
+    btn.classList.toggle('is-active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
+    const bd = breakdown[key] || { t: 0, b: 0 };
+    btn.title = `${bd.t} ${bd.t === 1 ? 'tarea' : 'tareas'} · ${bd.b} ${bd.b === 1 ? 'incidencia' : 'incidencias'}`;
+  });
+
+  if (dom.statusFilterHint) {
+    if (activeStatus !== 'all' && STATUS_CONFIG[activeStatus]) {
+      dom.statusFilterHint.textContent = `Filtrado por estado: ${STATUS_CONFIG[activeStatus].label} (${counts[activeStatus]})`;
+    } else {
+      dom.statusFilterHint.textContent = 'Pulsa un estado para desplegar su lista filtrada';
+    }
+  }
+}
+
+function renderMetrics() {
+  const scoped = getScopedBoardItems();
+  const total = scoped.length;
+  const tasksCount = scoped.filter((i) => i.type === 'tarea').length;
+  const bugsCount = scoped.filter((i) => i.type === 'incidencia').length;
+  const criticalOpen = state.items.filter(
+    (i) => i.type === 'incidencia' && i.priority === 'critica' && i.status !== 'resuelto'
+  ).length;
+  const completed = scoped.filter((i) => i.status === 'resuelto').length;
+  const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+  if (state.section === 'tareas') {
+    dom.metricTotalLabel.textContent = 'Total de tareas';
+    dom.metricTotalMeta.textContent = `${total - completed} abiertas · ${completed} resueltas`;
+  } else if (state.section === 'incidencias') {
+    dom.metricTotalLabel.textContent = 'Total de incidencias';
+    dom.metricTotalMeta.textContent = `${total - completed} abiertas · ${completed} resueltas`;
+  } else {
+    dom.metricTotalLabel.textContent = 'Total de registros';
+    dom.metricTotalMeta.textContent = `${tasksCount} ${tasksCount === 1 ? 'tarea' : 'tareas'} · ${bugsCount} ${bugsCount === 1 ? 'incidencia' : 'incidencias'}`;
+  }
+
+  dom.metricTotal.textContent = String(total);
+  dom.metricCritical.textContent = String(criticalOpen);
+  dom.metricCriticalCard.classList.toggle('has-alert', criticalOpen > 0);
+  dom.metricCriticalMeta.textContent =
+    criticalOpen > 0
+      ? `${criticalOpen === 1 ? 'Requiere' : 'Requieren'} atención prioritaria`
+      : 'Sin incidencias críticas abiertas';
+
+  dom.metricCompleted.textContent = String(completed);
+  dom.metricCompletedPct.textContent = `${pct}%`;
+  dom.metricProgressFill.style.width = `${pct}%`;
+  dom.metricProgressBar.setAttribute('aria-valuenow', String(pct));
+}
+
+function syncAssigneeSelects(selectedInModal = null) {
+  const profiles = getCombinedProfiles();
+  const names = profiles.map((p) => p.name);
+
+  const prevFilter = dom.filterAssignee.value;
+  dom.filterAssignee.innerHTML = '<option value="all">Responsable: Todos</option>';
+  for (const name of names) {
+    const opt = document.createElement('option');
+    opt.value = name;
+    opt.textContent = name;
+    dom.filterAssignee.appendChild(opt);
+  }
+  if (names.includes(prevFilter)) {
+    dom.filterAssignee.value = prevFilter;
+  } else {
+    dom.filterAssignee.value = 'all';
+    state.filters.assignee = 'all';
+  }
+
+  const targetModalVal = selectedInModal ?? dom.itemAssignee.value;
+  dom.itemAssignee.innerHTML = '';
+  if (names.length === 0) {
+    const emptyOpt = document.createElement('option');
+    emptyOpt.value = '';
+    emptyOpt.textContent = 'Añade un miembro primero...';
+    dom.itemAssignee.appendChild(emptyOpt);
+  } else {
+    for (const name of names) {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      dom.itemAssignee.appendChild(opt);
+    }
+    if (targetModalVal && names.includes(targetModalVal)) {
+      dom.itemAssignee.value = targetModalVal;
+    }
+  }
+}
+
+function getSubtaskSummary(item) {
+  const list = Array.isArray(item.subtasks) ? item.subtasks : [];
+  const total = list.length;
+  const done = list.filter((s) => s.done).length;
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  return { list, total, done, pct };
+}
+
+function buildSubtaskPillHtml(item) {
+  const { total, done } = getSubtaskSummary(item);
+  if (total === 0) return '';
+  const complete = done === total;
+  return `<span class="subtask-pill ${complete ? 'subtask-pill--complete' : ''}" title="Subtareas completadas">${done}/${total} sub</span>`;
+}
+
+function getAttachmentsList(item) {
+  return Array.isArray(item?.attachments) ? item.attachments : [];
+}
+
+function formatFileSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function getFileBadgeVariant(ext) {
+  const e = String(ext || '').toLowerCase();
+  if (e === 'pdf') return 'pdf';
+  if (['xls', 'xlsx', 'ods', 'csv'].includes(e)) return 'excel';
+  if (['doc', 'docx', 'odt', 'rtf'].includes(e)) return 'word';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(e)) return 'img';
+  return 'other';
+}
+
+function buildAttachmentPillHtml(item) {
+  const count = getAttachmentsList(item).length;
+  if (count === 0) return '';
+  const label = count === 1 ? '1 archivo adjunto' : `${count} archivos adjuntos`;
+  return `<span class="attachment-pill" title="${escapeHtml(label)}">📎 ${count}</span>`;
+}
+
+function createKanbanCardElement(item) {
+  const card = document.createElement('article');
+  card.className = 'card';
+  card.draggable = true;
+  card.dataset.id = item.id;
+
+  const avatarColor = getAvatarColors(item.assignee);
+  const overdue = isOverdue(item);
+  const typeLabel = TYPE_CONFIG[item.type]?.label ?? item.type;
+  const prioLabel = PRIORITY_CONFIG[item.priority]?.label ?? item.priority;
+  const sub = getSubtaskSummary(item);
+  const attPill = buildAttachmentPillHtml(item);
+
+  card.innerHTML = `
+    <div class="card__top">
+      <div class="card__left-tags">
+        <span class="code-chip">${escapeHtml(item.code)}</span>
+        <span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(typeLabel)}</span>
+      </div>
+      <span class="prio-badge prio-badge--${escapeHtml(item.priority)}">${escapeHtml(prioLabel)}</span>
+    </div>
+
+    <h3 class="card__title" data-action="edit" data-id="${escapeHtml(item.id)}">${escapeHtml(item.title)}</h3>
+    ${buildEntityChipHtml(item, { extraClass: 'entity-chip--card' })}
+    ${item.description ? `<p class="card__desc">${escapeHtml(item.description)}</p>` : ''}
+    ${
+      sub.total > 0
+        ? `<div class="card__subtask-bar">
+             ${buildSubtaskPillHtml(item)}
+             <div class="progress-bar"><div class="progress-bar__fill" style="width:${sub.pct}%"></div></div>
+           </div>`
+        : ''
+    }
+
+    <div class="card__meta">
+      <button type="button" class="assignee-chip" data-open-member="${escapeHtml(item.assignee)}" title="Abrir ficha de ${escapeHtml(item.assignee)}">
+        <span class="avatar" style="background:${avatarColor.bg};color:${avatarColor.fg}" aria-hidden="true">${escapeHtml(getInitials(item.assignee))}</span>
+        <span class="assignee-chip__name">${escapeHtml(item.assignee)}</span>
+      </button>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+        ${attPill}
+        ${
+          item.dueDate
+            ? `<span class="due-date ${overdue ? 'due-date--overdue' : ''}" title="${overdue ? 'Fecha límite vencida' : 'Fecha límite (ISO)'}">
+                 ${escapeHtml(item.dueDate)}
+               </span>`
+            : ''
+        }
+      </div>
+    </div>
+
+    <div class="card__footer">
+      <select class="status-select" data-action="status" data-id="${escapeHtml(item.id)}" aria-label="Cambiar estado de ${escapeHtml(item.code)}">
+        ${buildStatusOptionsHtml(item.status)}
+      </select>
+      <div class="card__actions">
+        <button type="button" class="icon-btn icon-btn--subtle" data-action="edit" data-id="${escapeHtml(item.id)}" aria-label="Editar ${escapeHtml(item.code)}" title="Editar">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn icon-btn--subtle icon-btn--danger" data-action="delete" data-id="${escapeHtml(item.id)}" aria-label="Eliminar ${escapeHtml(item.code)}" title="Eliminar">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  `;
+
+  card.addEventListener('dragstart', (event) => {
+    state.draggedItemId = item.id;
+    card.classList.add('is-dragging');
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', item.id);
+  });
+
+  card.addEventListener('dragend', () => {
+    state.draggedItemId = null;
+    card.classList.remove('is-dragging');
+    document.querySelectorAll('.kanban-column.is-drag-over').forEach((c) => c.classList.remove('is-drag-over'));
+  });
+
+  return card;
+}
+
+function renderKanban(filteredItems) {
+  for (const status of Object.keys(STATUS_CONFIG)) {
+    const colBody = $(`col-${status}`);
+    const countEl = $(`count-${status}`);
+    const columnItems = sortItems(filteredItems.filter((item) => item.status === status));
+
+    countEl.textContent = String(columnItems.length);
+    colBody.innerHTML = '';
+
+    if (columnItems.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'column-empty';
+      empty.textContent = hasActiveBoardFilters()
+        ? 'Sin coincidencias en esta columna'
+        : 'Arrastra aquí una tarjeta o pulsa +';
+      colBody.appendChild(empty);
+      continue;
+    }
+
+    const fragment = document.createDocumentFragment();
+    for (const item of columnItems) {
+      fragment.appendChild(createKanbanCardElement(item));
+    }
+    colBody.appendChild(fragment);
+  }
+}
+
+function renderListView(filteredItems) {
+  const sorted = sortItems(filteredItems);
+  dom.listTableBody.innerHTML = '';
+
+  if (sorted.length === 0) {
+    dom.listTableBody.innerHTML = `
+      <tr>
+        <td colspan="9" class="table-empty">No se encontraron registros con los filtros aplicados.</td>
+      </tr>
+    `;
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  for (const item of sorted) {
+    const tr = document.createElement('tr');
+    const avatarColor = getAvatarColors(item.assignee);
+    const overdue = isOverdue(item);
+    const typeLabel = TYPE_CONFIG[item.type]?.label ?? item.type;
+    const prioLabel = PRIORITY_CONFIG[item.priority]?.label ?? item.priority;
+
+    const entityCellHtml = buildEntityChipHtml(item) || '<span class="table-desc">—</span>';
+
+    tr.innerHTML = `
+      <td><span class="code-chip">${escapeHtml(item.code)}</span></td>
+      <td><span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(typeLabel)}</span></td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <div class="table-title" data-action="edit" data-id="${escapeHtml(item.id)}">${escapeHtml(item.title)}</div>
+          ${buildSubtaskPillHtml(item)}
+          ${buildAttachmentPillHtml(item)}
+        </div>
+        ${item.description ? `<div class="table-desc">${escapeHtml(item.description)}</div>` : ''}
+      </td>
+      <td>${entityCellHtml}</td>
+      <td><span class="prio-badge prio-badge--${escapeHtml(item.priority)}">${escapeHtml(prioLabel)}</span></td>
+      <td>
+        <button type="button" class="assignee-chip" data-open-member="${escapeHtml(item.assignee)}" title="Ver ficha de ${escapeHtml(item.assignee)}">
+          <span class="avatar" style="background:${avatarColor.bg};color:${avatarColor.fg}" aria-hidden="true">${escapeHtml(getInitials(item.assignee))}</span>
+          <span class="assignee-chip__name">${escapeHtml(item.assignee)}</span>
+        </button>
+      </td>
+      <td>${item.dueDate ? `<span class="due-date ${overdue ? 'due-date--overdue' : ''}">${escapeHtml(item.dueDate)}</span>` : '<span class="code-chip">—</span>'}</td>
+      <td>
+        <select class="status-select" data-action="status" data-id="${escapeHtml(item.id)}" aria-label="Estado de ${escapeHtml(item.code)}">
+          ${buildStatusOptionsHtml(item.status)}
+        </select>
+      </td>
+      <td class="col-actions">
+        <button type="button" class="icon-btn icon-btn--subtle" data-action="edit" data-id="${escapeHtml(item.id)}" title="Editar">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn icon-btn--subtle icon-btn--danger" data-action="delete" data-id="${escapeHtml(item.id)}" title="Eliminar">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+          </svg>
+        </button>
+      </td>
+    `;
+    fragment.appendChild(tr);
+  }
+  dom.listTableBody.appendChild(fragment);
+}
+
+/* ==========================================================================
+   SECCIÓN EQUIPO: Fichas por Miembro con sus Tareas
+   ========================================================================== */
+
+function getMemberStats(memberName) {
+  const memberItems = sortItems(
+    state.items.filter((i) => i.assignee.toLowerCase() === memberName.toLowerCase())
+  );
+  const total = memberItems.length;
+  const resolved = memberItems.filter((i) => i.status === 'resuelto').length;
+  const active = total - resolved;
+  const criticalOpen = memberItems.filter(
+    (i) => i.type === 'incidencia' && i.priority === 'critica' && i.status !== 'resuelto'
+  ).length;
+  const pct = total > 0 ? Math.round((resolved / total) * 100) : 0;
+
+  let subtasksTotal = 0;
+  let subtasksDone = 0;
+  for (const item of memberItems) {
+    const s = getSubtaskSummary(item);
+    subtasksTotal += s.total;
+    subtasksDone += s.done;
+  }
+
+  return { memberItems, total, resolved, active, criticalOpen, pct, subtasksTotal, subtasksDone };
+}
+
+function getOrgLevelLabel(level) {
+  return ORG_LEVEL_META[level]?.label || 'Personal Administrativo';
+}
+
+function getAssignmentModeLabel(mode) {
+  return ASSIGNMENT_MODE_META[mode]?.label || 'Titular / Fijo';
+}
+
+function renderOrgHierarchyBanner(allProfiles) {
+  if (!dom.orgHierarchyBanner) return;
+
+  const serviceChief = allProfiles.find((p) => p.positionLevel === 'jefe_servicio');
+  const countInSection = (sec) =>
+    allProfiles.filter(
+      (p) => p.sectionUnit === sec || (Array.isArray(p.collaboratingSections) && p.collaboratingSections.includes(sec))
+    ).length;
+  const adminCount = allProfiles.filter((p) => p.positionLevel === 'administrativo').length;
+  const hasOrgFilter =
+    state.teamFilterSection !== 'all' || state.teamFilterLevel !== 'all' || state.teamFilterMode !== 'all';
+
+  const branches = [
+    {
+      section: 'Gestión Tributaria',
+      title: 'Sección de Gestión Tributaria',
+      units: ['Jefe de Negociado de Tributos', 'Jefe de Negociado de Tasas Medioambientales'],
+    },
+    {
+      section: 'Inspección',
+      title: 'Sección de Inspección',
+      units: ['Jefe de Negociado de Inspección', 'Jefe de Negociado de Procedimientos'],
+    },
+    {
+      section: 'Catastro',
+      title: 'Sección de Catastro',
+      units: ['Jefe de Negociado de Inmuebles'],
+    },
+  ];
+
+  dom.orgHierarchyBanner.innerHTML = `
+    <div class="org-tree__top">
+      <button type="button" class="org-tree__root-btn" data-org-filter-level="jefe_servicio" title="Filtrar Jefe de Servicio">
+        <span class="org-level-badge org-level-badge--jefe_servicio">Jefe de Servicio</span>
+        <span>${escapeHtml(serviceChief ? serviceChief.name : 'Sin titular asignado')}</span>
+      </button>
+      ${
+        hasOrgFilter
+          ? `<button type="button" class="btn btn--ghost btn--sm" data-org-reset>Ver toda la plantilla (${allProfiles.length})</button>`
+          : `<span class="metric-card__meta">Pulsa cualquier sección o nivel para filtrar las fichas · ${allProfiles.length} puestos registrados</span>`
+      }
+    </div>
+
+    <div class="org-tree__sections">
+      ${branches
+        .map((branch) => {
+          const active = state.teamFilterSection === branch.section;
+          return `
+            <button type="button" class="org-branch ${active ? 'is-selected' : ''}" data-org-filter-section="${escapeHtml(branch.section)}">
+              <div class="org-branch__head">
+                <span class="org-branch__title">${escapeHtml(branch.title)}</span>
+                <span class="org-branch__count">${countInSection(branch.section)}</span>
+              </div>
+              <div class="org-branch__units">
+                ${branch.units.map((u) => `<span class="org-branch__unit">— ${escapeHtml(u)}</span>`).join('')}
+              </div>
+            </button>
+          `;
+        })
+        .join('')}
+    </div>
+
+    <div class="org-tree__admin-bar">
+      <span>
+        <strong style="color:var(--text-primary)">Personal Administrativo (${adminCount}):</strong>
+        dependencia itinerante por jefatura/negociado o colaboración transversal entre secciones.
+      </span>
+      <button type="button" class="btn btn--ghost btn--sm" data-org-filter-level="administrativo">
+        Filtrar personal administrativo →
+      </button>
+    </div>
+  `;
+}
+
+function renderTeamSheets() {
+  const allProfiles = getCombinedProfiles();
+  renderOrgHierarchyBanner(allProfiles);
+
+  const query = state.teamSearch.trim().toLowerCase();
+  const sectionFilter = state.teamFilterSection;
+  const levelFilter = state.teamFilterLevel;
+  const mode = state.teamFilterMode;
+
+  const profiles = allProfiles.filter((profile) => {
+    const stats = getMemberStats(profile.name);
+    if (sectionFilter !== 'all') {
+      const inMain = profile.sectionUnit === sectionFilter;
+      const inCollab =
+        Array.isArray(profile.collaboratingSections) &&
+        profile.collaboratingSections.includes(sectionFilter);
+      if (!inMain && !inCollab) return false;
+    }
+    if (levelFilter !== 'all' && profile.positionLevel !== levelFilter) return false;
+    if (mode === 'itinerante' && profile.assignmentMode === 'titular') return false;
+    if (mode === 'active' && stats.active === 0) return false;
+    if (mode === 'critical' && stats.criticalOpen === 0) return false;
+    if (query) {
+      const collabText = Array.isArray(profile.collaboratingSections)
+        ? profile.collaboratingSections.join(' ')
+        : '';
+      const hay = `${profile.employeeCode || ''} ${profile.name} ${profile.role} ${profile.specialty} ${profile.email} ${profile.phone || ''} ${profile.extension || ''} ${profile.sectionUnit} ${profile.negociadoUnit} ${profile.reportsTo} ${collabText} ${getOrgLevelLabel(profile.positionLevel)}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  dom.memberSheetsGrid.innerHTML = '';
+
+  if (profiles.length === 0) {
+    dom.memberSheetsGrid.innerHTML = `
+      <div class="panel-card" style="grid-column: 1 / -1; padding: 36px; text-align: center; color: var(--text-muted);">
+        No se encontraron fichas de miembros con los filtros actuales.
+      </div>
+    `;
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  for (const profile of profiles) {
+    const stats = getMemberStats(profile.name);
+    const colors = getAvatarColors(profile.name);
+
+    const card = document.createElement('article');
+    card.className = 'member-sheet';
+
+    const tasksHtml =
+      stats.memberItems.length === 0
+        ? '<div class="column-empty">Sin tareas ni incidencias asignadas actualmente.</div>'
+        : stats.memberItems
+            .map((item) => {
+              const overdue = isOverdue(item);
+              const prioLabel = PRIORITY_CONFIG[item.priority]?.label ?? item.priority;
+              const typeLabel = TYPE_CONFIG[item.type]?.label ?? item.type;
+              return `
+                <div class="sheet-task-row">
+                  <div class="sheet-task-row__main">
+                    <div class="sheet-task-row__tags">
+                      <span class="code-chip">${escapeHtml(item.code)}</span>
+                      <span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(typeLabel)}</span>
+                      <span class="prio-badge prio-badge--${escapeHtml(item.priority)}">${escapeHtml(prioLabel)}</span>
+                      ${
+                        item.dueDate
+                          ? `<span class="due-date ${overdue ? 'due-date--overdue' : ''}">${escapeHtml(item.dueDate)}</span>`
+                          : ''
+                      }
+                    </div>
+                    <div class="sheet-task-row__title" data-action="edit" data-id="${escapeHtml(item.id)}" title="${escapeHtml(item.title)}">
+                      ${escapeHtml(item.title)}
+                    </div>
+                  </div>
+                  <div class="sheet-task-row__controls">
+                    <select class="status-select" data-action="status" data-id="${escapeHtml(item.id)}" aria-label="Estado de ${escapeHtml(item.code)}">
+                      ${buildStatusOptionsHtml(item.status)}
+                    </select>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+
+    const kindLabel = profile.kind === 'colaborador' ? 'Colaborador' : 'Equipo';
+    const empCodeHtml = profile.employeeCode
+      ? `<span class="code-chip" title="Código identificativo">${escapeHtml(profile.employeeCode)}</span>`
+      : '';
+
+    card.innerHTML = `
+      <header class="member-sheet__header">
+        <div class="member-sheet__identity">
+          <span class="avatar avatar--md" style="background:${colors.bg};color:${colors.fg}" aria-hidden="true">${escapeHtml(getInitials(profile.name))}</span>
+          <div style="min-width:0">
+            <div class="member-sheet__name-row">
+              <h3 class="member-sheet__name" data-open-member="${escapeHtml(profile.name)}">${escapeHtml(profile.name)}</h3>
+              ${empCodeHtml}
+              <span class="kind-pill kind-pill--${escapeHtml(profile.kind)}">${kindLabel}</span>
+            </div>
+            <p class="member-sheet__role">${escapeHtml(profile.role)}${profile.specialty ? ` · ${escapeHtml(profile.specialty)}` : ''}</p>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" data-edit-profile="${escapeHtml(profile.id)}" title="Editar ficha individual">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+          </svg>
+        </button>
+      </header>
+
+      <div class="member-sheet__stats">
+        <div class="mini-stat">
+          <span class="mini-stat__label">Asignadas</span>
+          <span class="mini-stat__val">${stats.total}</span>
+        </div>
+        <div class="mini-stat">
+          <span class="mini-stat__label">Activas</span>
+          <span class="mini-stat__val">${stats.active}</span>
+        </div>
+        <div class="mini-stat">
+          <span class="mini-stat__label">Críticas</span>
+          <span class="mini-stat__val ${stats.criticalOpen > 0 ? 'mini-stat__val--danger' : ''}">${stats.criticalOpen}</span>
+        </div>
+        <div class="mini-stat">
+          <span class="mini-stat__label">Resueltas</span>
+          <span class="mini-stat__val mini-stat__val--emerald">${stats.resolved}</span>
+        </div>
+      </div>
+
+      <div class="member-sheet__progress">
+        <div class="progress-bar" role="progressbar" aria-label="Avance de ${escapeHtml(profile.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${stats.pct}" style="margin-top:0;flex:1">
+          <div class="progress-bar__fill" style="width:${stats.pct}%"></div>
+        </div>
+        <span class="member-sheet__progress-label">${stats.pct}% completado</span>
+      </div>
+
+      <div class="member-sheet__tasks">${tasksHtml}</div>
+
+      <footer class="member-sheet__footer">
+        <button type="button" class="btn btn--emerald-ghost btn--sm" data-assign-member="${escapeHtml(profile.name)}">
+          + Asignar tarea
+        </button>
+        <button type="button" class="btn btn--ghost btn--sm" data-open-member="${escapeHtml(profile.name)}">
+          Ver ficha individual →
+        </button>
+      </footer>
+    `;
+
+    fragment.appendChild(card);
+  }
+
+  dom.memberSheetsGrid.appendChild(fragment);
+}
+
+/* ==========================================================================
+   SECCIÓN COLABORADORES: Directorio y Barras de Carga
+   ========================================================================== */
+
+function renderCollaboratorsSection() {
+  const allProfiles = getCombinedProfiles();
+  const internalCount = allProfiles.filter((p) => p.kind === 'equipo').length;
+  const externalCount = allProfiles.filter((p) => p.kind === 'colaborador').length;
+  const totalOpen = state.items.filter((i) => i.status !== 'resuelto').length;
+  const avgLoad = allProfiles.length > 0 ? (totalOpen / allProfiles.length).toFixed(1) : '0';
+
+  dom.collabTotal.textContent = String(allProfiles.length);
+  dom.collabInternal.textContent = String(internalCount);
+  dom.collabExternal.textContent = String(externalCount);
+  dom.collabAvgLoad.textContent = String(avgLoad);
+
+  const collabQuery = normalizeSearchText(state.collabSearch);
+  const collabSection = state.collabFilterSection;
+
+  const filtered = allProfiles
+    .filter((p) => {
+      if (state.collabFilter !== 'all' && p.kind !== state.collabFilter) return false;
+      if (collabSection !== 'all') {
+        const inMain = p.sectionUnit === collabSection;
+        const inCollab =
+          Array.isArray(p.collaboratingSections) && p.collaboratingSections.includes(collabSection);
+        if (!inMain && !inCollab) return false;
+      }
+      if (collabQuery) {
+        const collabText = Array.isArray(p.collaboratingSections)
+          ? p.collaboratingSections.join(' ')
+          : '';
+        const hay = normalizeSearchText(
+          `${p.employeeCode || ''} ${p.name} ${p.role} ${p.specialty} ${p.email} ${p.phone || ''} ${p.extension || ''} ${p.sectionUnit} ${p.negociadoUnit} ${p.reportsTo} ${collabText} ${getOrgLevelLabel(p.positionLevel)}`
+        );
+        if (!hay.includes(collabQuery)) return false;
+      }
+      return true;
+    })
+    .map((p) => ({ profile: p, stats: getMemberStats(p.name) }))
+    .sort((a, b) => b.stats.active - a.stats.active || b.stats.total - a.stats.total);
+
+  const maxLoad = Math.max(1, ...filtered.map((x) => x.stats.total));
+  dom.collabList.innerHTML = '';
+
+  if (filtered.length === 0) {
+    dom.collabList.innerHTML = '<div class="table-empty">No se encontraron personas con los filtros aplicados.</div>';
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  filtered.forEach(({ profile, stats }, idx) => {
+    const colors = getAvatarColors(profile.name);
+    const barWidth = Math.round((stats.total / maxLoad) * 100);
+    const levelKey = profile.positionLevel || 'administrativo';
+    const row = document.createElement('div');
+    row.className = 'collab-row';
+
+    row.innerHTML = `
+      <div class="collab-row__top">
+        <div class="collab-row__person">
+          <span class="collab-row__rank">${String(idx + 1).padStart(2, '0')}</span>
+          <span class="avatar avatar--md" style="background:${colors.bg};color:${colors.fg}" aria-hidden="true">${escapeHtml(getInitials(profile.name))}</span>
+          <div>
+            <div class="member-sheet__name-row">
+              <span class="collab-row__name" data-open-member="${escapeHtml(profile.name)}">${escapeHtml(profile.name)}</span>
+              ${profile.employeeCode ? `<span class="code-chip" title="Código identificativo">${escapeHtml(profile.employeeCode)}</span>` : ''}
+              <span class="org-level-badge org-level-badge--${escapeHtml(levelKey)}">${escapeHtml(getOrgLevelLabel(levelKey))}</span>
+              ${
+                profile.assignmentMode && profile.assignmentMode !== 'titular'
+                  ? `<span class="org-mode-pill org-mode-pill--${escapeHtml(profile.assignmentMode)}">${escapeHtml(getAssignmentModeLabel(profile.assignmentMode))}</span>`
+                  : ''
+              }
+            </div>
+            <div class="collab-row__sub">
+              ${escapeHtml(profile.sectionUnit || '')}${profile.negociadoUnit ? ` · ${escapeHtml(profile.negociadoUnit)}` : ''}${profile.role ? ` · ${escapeHtml(profile.role)}` : ''}
+            </div>
+          </div>
+        </div>
+
+        <div class="collab-row__right">
+          <span class="collab-row__load-text">${stats.active} activas / ${stats.total} totales</span>
+          <button type="button" class="btn btn--emerald-ghost btn--sm" data-open-member="${escapeHtml(profile.name)}">
+            Ver ficha
+          </button>
+          <button type="button" class="icon-btn" data-edit-profile="${escapeHtml(profile.id)}" title="Editar perfil">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="collab-row__bar">
+        <div class="progress-bar" style="margin-top:0">
+          <div class="progress-bar__fill" style="width:${barWidth}%"></div>
+        </div>
+      </div>
+    `;
+    fragment.appendChild(row);
+  });
+
+  dom.collabList.appendChild(fragment);
+}
+
+/* ==========================================================================
+   SECCIÓN RESUMEN (Estadísticas Agregadas y Gráfica de Líneas por Fases)
+   ========================================================================== */
+
+function buildDateRange(days) {
+  const result = [];
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  for (let offset = days - 1; offset >= 0; offset--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - offset);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    result.push(iso);
+  }
+  return result;
+}
+
+function formatShortDateEs(isoDate) {
+  const [, month, day] = String(isoDate).split('-');
+  return `${day}/${month}`;
+}
+
+function formatFullDateEs(isoDate) {
+  const [year, month, day] = String(isoDate).split('-');
+  return `${day}/${month}/${year}`;
+}
+
+function computePhaseSeries(days, typeFilter) {
+  const dates = buildDateRange(days);
+  const today = dates[dates.length - 1];
+  const filteredItems =
+    typeFilter === 'all' ? state.items : state.items.filter((i) => i.type === typeFilter);
+
+  const daily = dates.map((dateStr) => {
+    const counts = { pendiente: 0, en_progreso: 0, en_revision: 0, resuelto: 0 };
+
+    for (const item of filteredItems) {
+      const history =
+        Array.isArray(item.statusHistory) && item.statusHistory.length > 0
+          ? item.statusHistory
+          : [{ date: String(item.createdAt || '').slice(0, 10) || today, status: item.status }];
+
+      if (history[0].date > dateStr) continue;
+
+      let statusOnDate = history[0].status;
+      for (const entry of history) {
+        if (entry.date <= dateStr) {
+          statusOnDate = entry.status;
+        } else {
+          break;
+        }
+      }
+      if (dateStr === today && STATUS_CONFIG[item.status]) {
+        statusOnDate = item.status;
+      }
+      if (statusOnDate in counts) {
+        counts[statusOnDate] += 1;
+      }
+    }
+
+    return { date: dateStr, counts };
+  });
+
+  return { dates, daily, totalItems: filteredItems.length };
+}
+
+function buildSmoothLinePath(points) {
+  if (points.length === 0) return '';
+  if (points.length === 1) return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i];
+    const p1 = points[i + 1];
+    const dx = (p1.x - p0.x) * 0.42;
+    d += ` C ${(p0.x + dx).toFixed(1)} ${p0.y.toFixed(1)}, ${(p1.x - dx).toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+function renderPhaseLineChart() {
+  const { dates, daily } = computePhaseSeries(state.chartRange, state.chartType);
+  const phaseKeys = Object.keys(STATUS_CONFIG);
+
+  // Actualizar contadores actuales en la leyenda
+  const latestCounts = daily[daily.length - 1]?.counts || {
+    pendiente: 0,
+    en_progreso: 0,
+    en_revision: 0,
+    resuelto: 0,
+  };
+  for (const key of phaseKeys) {
+    const el = document.getElementById(`legendCount-${key}`);
+    if (el) el.textContent = String(latestCounts[key] ?? 0);
+  }
+
+  const activePhases = phaseKeys.filter((p) => state.chartPhases[p]);
+
+  // Calcular escala Y entera limpia
+  let maxVal = 0;
+  for (const day of daily) {
+    for (const p of activePhases) {
+      if (day.counts[p] > maxVal) maxVal = day.counts[p];
+    }
+  }
+  const rawMax = Math.max(4, maxVal);
+  const yStep = rawMax <= 6 ? 1 : rawMax <= 12 ? 2 : Math.ceil(rawMax / 5);
+  const maxY = Math.ceil(rawMax / yStep) * yStep;
+
+  const W = 1120;
+  const H = 265;
+  const padL = 34;
+  const padR = 16;
+  const padT = 16;
+  const padB = 32;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const xAt = (idx) => (dates.length > 1 ? padL + (idx / (dates.length - 1)) * plotW : padL + plotW / 2);
+  const yAt = (val) => padT + plotH - (val / maxY) * plotH;
+
+  // Líneas horizontales y eje Y
+  let gridHtml = '';
+  for (let v = 0; v <= maxY; v += yStep) {
+    const y = yAt(v);
+    gridHtml += `
+      <line class="chart-grid-line" x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" />
+      <text class="chart-axis-text" x="${padL - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end">${v}</text>
+    `;
+  }
+
+  // Etiquetas eje X
+  const tickInterval = state.chartRange <= 7 ? 1 : state.chartRange <= 14 ? 2 : 5;
+  let xAxisHtml = '';
+  dates.forEach((iso, idx) => {
+    const isLast = idx === dates.length - 1;
+    const isTick = idx % tickInterval === 0 || isLast;
+    if (!isTick) return;
+    // Evitar solapamiento si el penúltimo tick está muy cerca del último
+    if (!isLast && idx === dates.length - 2 && tickInterval > 1) return;
+    const x = xAt(idx);
+    xAxisHtml += `
+      <text class="chart-axis-text" x="${x.toFixed(1)}" y="${H - 10}" text-anchor="${idx === 0 ? 'start' : isLast ? 'end' : 'middle'}">${formatShortDateEs(iso)}</text>
+    `;
+  });
+
+  // Curvas y puntos por fase activa
+  let areaHtml = '';
+  let linesHtml = '';
+  let dotsHtml = '';
+  const baseR = state.chartRange > 20 ? 2.8 : 3.8;
+
+  if (activePhases.length === 0) {
+    linesHtml = `<text class="chart-axis-text" x="${(W / 2).toFixed(1)}" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle">Activa al menos una fase en la leyenda superior para ver la evolución.</text>`;
+  } else {
+    for (const phase of activePhases) {
+      const color = PHASE_COLORS[phase];
+      const pts = daily.map((day, idx) => ({
+        x: xAt(idx),
+        y: yAt(day.counts[phase]),
+        val: day.counts[phase],
+        idx,
+      }));
+      const linePath = buildSmoothLinePath(pts);
+
+      if (phase === 'resuelto' && pts.length > 1) {
+        const baselineY = (padT + plotH).toFixed(1);
+        const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${baselineY} L ${pts[0].x.toFixed(1)} ${baselineY} Z`;
+        areaHtml += `<path d="${areaPath}" fill="url(#emeraldAreaGrad)" opacity="0.9" />`;
+      }
+
+      linesHtml += `<path class="chart-line-path" d="${linePath}" stroke="${color}" />`;
+
+      for (const pt of pts) {
+        dotsHtml += `
+          <circle
+            class="chart-dot"
+            data-day-idx="${pt.idx}"
+            data-base-r="${baseR}"
+            cx="${pt.x.toFixed(1)}"
+            cy="${pt.y.toFixed(1)}"
+            r="${baseR}"
+            fill="var(--chart-dot-fill)"
+            stroke="${color}"
+            stroke-width="2"
+          />
+        `;
+      }
+    }
+  }
+
+  // Bandas interactivas invisibles para tooltip por día
+  const colStep = dates.length > 1 ? plotW / (dates.length - 1) : plotW;
+  let hitColsHtml = '';
+  dates.forEach((_, idx) => {
+    const cx = xAt(idx);
+    const rectX = Math.max(padL - 6, cx - colStep / 2);
+    const rectW = Math.min(W - padR + 6 - rectX, idx === 0 || idx === dates.length - 1 ? colStep / 2 + 6 : colStep);
+    hitColsHtml += `
+      <rect
+        class="chart-hit-col"
+        data-day-idx="${idx}"
+        x="${rectX.toFixed(1)}"
+        y="${padT}"
+        width="${Math.max(8, rectW).toFixed(1)}"
+        height="${plotH}"
+        fill="transparent"
+        style="cursor: crosshair"
+      />
+    `;
+  });
+
+  // Limpiar SVG anterior manteniendo #chartTooltip intacto
+  const existingSvg = dom.phaseLineChartWrap.querySelector('svg.line-chart-svg');
+  if (existingSvg) existingSvg.remove();
+  dom.chartTooltip.hidden = true;
+
+  const svgMarkup = `
+    <svg class="line-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfica de líneas de evolución diaria por fase">
+      <defs>
+        <linearGradient id="emeraldAreaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--status-resuelto)" stop-opacity="0.22" />
+          <stop offset="100%" stop-color="var(--status-resuelto)" stop-opacity="0.0" />
+        </linearGradient>
+      </defs>
+      <g class="chart-grid">${gridHtml}</g>
+      <g class="chart-xaxis">${xAxisHtml}</g>
+      <g class="chart-areas">${areaHtml}</g>
+      <line class="chart-hover-guide" id="chartHoverGuide" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" style="opacity:0" />
+      <g class="chart-lines">${linesHtml}</g>
+      <g class="chart-dots">${dotsHtml}</g>
+      <g class="chart-hits">${hitColsHtml}</g>
+    </svg>
+  `;
+
+  dom.phaseLineChartWrap.insertAdjacentHTML('afterbegin', svgMarkup);
+
+  const svgEl = dom.phaseLineChartWrap.querySelector('svg.line-chart-svg');
+  const hoverGuide = svgEl.querySelector('#chartHoverGuide');
+  const allDots = svgEl.querySelectorAll('.chart-dot');
+
+  const showDayTooltip = (dayIdx) => {
+    const dayData = daily[dayIdx];
+    if (!dayData) return;
+    const xSvg = xAt(dayIdx);
+    hoverGuide.setAttribute('x1', xSvg.toFixed(1));
+    hoverGuide.setAttribute('x2', xSvg.toFixed(1));
+    hoverGuide.style.opacity = '1';
+
+    allDots.forEach((dot) => {
+      const match = Number(dot.dataset.dayIdx) === dayIdx;
+      dot.setAttribute('r', match ? '5.4' : dot.dataset.baseR);
+    });
+
+    const totalDay = Object.values(dayData.counts).reduce((acc, v) => acc + v, 0);
+    const typeLabel =
+      state.chartType === 'tarea'
+        ? 'Tareas'
+        : state.chartType === 'incidencia'
+          ? 'Incidencias'
+          : 'Total';
+
+    dom.chartTooltip.innerHTML = `
+      <div class="chart-tooltip__date">${formatFullDateEs(dayData.date)} · ${typeLabel}: ${totalDay}</div>
+      ${phaseKeys
+        .map((phase) => {
+          const dim = !state.chartPhases[phase] ? 'style="opacity:0.45"' : '';
+          return `
+            <div class="chart-tooltip__row" ${dim}>
+              <span class="chart-tooltip__left">
+                <span class="status-dot status-dot--${phase}"></span>
+                <span>${escapeHtml(STATUS_CONFIG[phase].label)}</span>
+              </span>
+              <strong>${dayData.counts[phase]}</strong>
+            </div>
+          `;
+        })
+        .join('')}
+    `;
+    dom.chartTooltip.hidden = false;
+
+    // Posicionar tooltip dentro de los límites de .chart-stage
+    const wrapRect = dom.phaseLineChartWrap.getBoundingClientRect();
+    const svgRect = svgEl.getBoundingClientRect();
+    const pxX = ((xSvg / W) * svgRect.width) + (svgRect.left - wrapRect.left);
+    const tipWidth = dom.chartTooltip.offsetWidth || 195;
+    const placeLeft = pxX > wrapRect.width * 0.62;
+    const targetLeft = placeLeft ? pxX - tipWidth - 14 : pxX + 14;
+    const clampedLeft = Math.max(12, Math.min(wrapRect.width - tipWidth - 12, targetLeft));
+    dom.chartTooltip.style.left = `${clampedLeft}px`;
+    dom.chartTooltip.style.top = '16px';
+  };
+
+  const hideTooltip = () => {
+    hoverGuide.style.opacity = '0';
+    dom.chartTooltip.hidden = true;
+    allDots.forEach((dot) => dot.setAttribute('r', dot.dataset.baseR));
+  };
+
+  svgEl.querySelectorAll('.chart-hit-col').forEach((col) => {
+    col.addEventListener('mouseenter', () => showDayTooltip(Number(col.dataset.dayIdx)));
+  });
+  svgEl.addEventListener('mouseleave', hideTooltip);
+}
+
+function renderResumenSection() {
+  const total = state.items.length;
+  const tasksCount = state.items.filter((i) => i.type === 'tarea').length;
+  const bugsCount = state.items.filter((i) => i.type === 'incidencia').length;
+  const criticalOpen = state.items.filter(
+    (i) => i.type === 'incidencia' && i.priority === 'critica' && i.status !== 'resuelto'
+  ).length;
+  const overdueTotal = state.items.filter((i) => isOverdue(i)).length;
+  const inProgressCount = state.items.filter((i) => i.status === 'en_progreso').length;
+  const inReviewCount = state.items.filter((i) => i.status === 'en_revision').length;
+  const completedCount = state.items.filter((i) => i.status === 'resuelto').length;
+  const pct = total > 0 ? Math.round((completedCount / total) * 100) : 0;
+
+  let subTotal = 0;
+  let subDone = 0;
+  for (const item of state.items) {
+    const s = getSubtaskSummary(item);
+    subTotal += s.total;
+    subDone += s.done;
+  }
+
+  // 1. KPIs agregados
+  dom.dashTotal.textContent = String(total);
+  dom.dashTotalMeta.textContent = `${tasksCount} ${tasksCount === 1 ? 'tarea' : 'tareas'} · ${bugsCount} ${bugsCount === 1 ? 'incidencia' : 'incidencias'}`;
+
+  dom.dashCritical.textContent = String(criticalOpen);
+  dom.dashCriticalCard.classList.toggle('has-alert', criticalOpen > 0);
+  dom.dashCriticalMeta.textContent =
+    overdueTotal > 0
+      ? `${overdueTotal} ${overdueTotal === 1 ? 'registro vencido' : 'registros vencidos'} en total`
+      : 'Sin fechas límite vencidas';
+
+  dom.dashActive.textContent = String(inProgressCount + inReviewCount);
+  dom.dashActiveMeta.textContent = `${inProgressCount} en curso · ${inReviewCount} en revisión`;
+
+  dom.dashCompleted.textContent = String(completedCount);
+  dom.dashResolutionPct.textContent = `${pct}%`;
+  dom.dashProgressFill.style.width = `${pct}%`;
+  dom.dashProgressBar.setAttribute('aria-valuenow', String(pct));
+  dom.dashSubtasksMeta.textContent = `${subDone}/${subTotal} subtareas completadas`;
+
+  // 2. Gráfica de líneas
+  renderPhaseLineChart();
+
+  // 3. Distribución por fase
+  dom.dashPhaseBars.innerHTML = Object.entries(STATUS_CONFIG)
+    .map(([statusKey, meta]) => {
+      const count = state.items.filter((i) => i.status === statusKey).length;
+      const barPct = total > 0 ? Math.round((count / total) * 100) : 0;
+      const color = PHASE_COLORS[statusKey];
+      return `
+        <div class="phase-bar-row">
+          <div class="phase-bar-row__head">
+            <span class="phase-bar-row__name">
+              <span class="status-dot status-dot--${statusKey}"></span>
+              <span>${escapeHtml(meta.label)}</span>
+            </span>
+            <span class="phase-bar-row__stat">${count} (${barPct}%)</span>
+          </div>
+          <div class="progress-bar" style="margin-top:0">
+            <div class="progress-bar__fill" style="width:${barPct}%; background:${color}; box-shadow:none;"></div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  // 4. Botones de prioridad clicables
+  dom.dashPriorityPills.innerHTML = Object.entries(PRIORITY_CONFIG)
+    .map(([prioKey, meta]) => {
+      const countAll = state.items.filter((i) => i.priority === prioKey).length;
+      const countOpen = state.items.filter((i) => i.priority === prioKey && i.status !== 'resuelto').length;
+      return `
+        <button type="button" class="priority-stat-btn" data-filter-priority="${prioKey}" title="Abrir tablero filtrado por prioridad ${escapeHtml(meta.label)}">
+          <span class="prio-badge prio-badge--${prioKey}">${escapeHtml(meta.label)}</span>
+          <span class="priority-stat-btn__val">${countAll}</span>
+          <span class="metric-card__meta">${countOpen} abiertas</span>
+        </button>
+      `;
+    })
+    .join('');
+
+  // 5. Atención prioritaria (críticas / vencidas / alta prioridad abiertas)
+  const urgentItems = [...state.items]
+    .filter((i) => i.status !== 'resuelto')
+    .sort((a, b) => {
+      const aScore = (isOverdue(a) ? 20 : 0) + (a.priority === 'critica' ? 12 : PRIORITY_CONFIG[a.priority].weight * 2) + (a.type === 'incidencia' ? 2 : 0);
+      const bScore = (isOverdue(b) ? 20 : 0) + (b.priority === 'critica' ? 12 : PRIORITY_CONFIG[b.priority].weight * 2) + (b.type === 'incidencia' ? 2 : 0);
+      if (bScore !== aScore) return bScore - aScore;
+      return (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
+    })
+    .slice(0, 4);
+
+  if (urgentItems.length === 0) {
+    dom.dashUrgentList.innerHTML = `<div class="column-empty" style="padding:18px 12px">Todo resuelto: no hay incidencias ni tareas abiertas pendientes de atención.</div>`;
+  } else {
+    dom.dashUrgentList.innerHTML = urgentItems
+      .map((item) => {
+        const overdue = isOverdue(item);
+        return `
+          <div class="urgent-row" data-action="edit" data-id="${escapeHtml(item.id)}" role="button" tabindex="0">
+            <div class="urgent-row__main">
+              <div class="urgent-row__title">${escapeHtml(item.title)}</div>
+              <div class="urgent-row__meta">
+                <span class="code-chip">${escapeHtml(item.code)}</span>
+                <span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(TYPE_CONFIG[item.type].label)}</span>
+                <span class="prio-badge prio-badge--${escapeHtml(item.priority)}">${escapeHtml(PRIORITY_CONFIG[item.priority].label)}</span>
+                <span class="metric-card__meta">${escapeHtml(item.assignee)}</span>
+              </div>
+            </div>
+            ${
+              item.dueDate
+                ? `<span class="due-date ${overdue ? 'due-date--overdue' : ''}">${overdue ? 'Vencida · ' : ''}${escapeHtml(item.dueDate)}</span>`
+                : `<span class="code-chip">${escapeHtml(STATUS_CONFIG[item.status].label)}</span>`
+            }
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // 6. Carga activa por miembro (Top 4)
+  const profiles = getCombinedProfiles();
+  const loadRows = profiles
+    .map((profile) => {
+      const openCount = state.items.filter((i) => i.assignee === profile.name && i.status !== 'resuelto').length;
+      return { name: profile.name, openCount };
+    })
+    .sort((a, b) => b.openCount - a.openCount || a.name.localeCompare(b.name, 'es'))
+    .slice(0, 4);
+
+  if (loadRows.length === 0) {
+    dom.dashTopLoad.innerHTML = `<div class="column-empty" style="padding:12px">Sin miembros registrados todavía. Añade tu equipo desde el apartado Equipo.</div>`;
+  } else {
+    const maxLoad = Math.max(1, ...loadRows.map((r) => r.openCount));
+    dom.dashTopLoad.innerHTML = loadRows
+      .map((row) => {
+        const widthPct = Math.round((row.openCount / maxLoad) * 100);
+        return `
+          <div class="dash-load-row">
+            <button type="button" class="dash-load-row__name" data-open-member="${escapeHtml(row.name)}" style="background:none;border:none;padding:0;text-align:left;" title="Abrir ficha de ${escapeHtml(row.name)}">
+              ${escapeHtml(row.name)}
+            </button>
+            <div class="dash-load-row__bar">
+              <div class="progress-bar" style="margin-top:0">
+                <div class="progress-bar__fill" style="width:${widthPct}%"></div>
+              </div>
+            </div>
+            <span class="dash-load-row__count">${row.openCount} ${row.openCount === 1 ? 'activa' : 'activas'}</span>
+          </div>
+        `;
+      })
+      .join('');
+  }
+}
+
+/* ==========================================================================
+   SECCIÓN ENTIDADES (Ayuntamientos y Administraciones delegantes)
+   ========================================================================== */
+
+function getEntityTaskStatsMap() {
+  const stats = new Map();
+  for (const item of state.items) {
+    if (!item.entityCode) continue;
+    const prev = stats.get(item.entityCode) || { total: 0, open: 0 };
+    prev.total += 1;
+    if (item.status !== 'resuelto') prev.open += 1;
+    stats.set(item.entityCode, prev);
+  }
+  return stats;
+}
+
+function renderEntitiesSection() {
+  const all = state.entities;
+  const statsMap = getEntityTaskStatsMap();
+
+  const totalCount = all.length;
+  const muniCount = all.filter((e) => e.category === 'ayuntamiento' || e.category === 'elm').length;
+  const elmCount = all.filter((e) => e.category === 'elm').length;
+  const mancCount = all.filter((e) => e.category === 'mancomunidad').length;
+  const regCount = all.filter((e) => e.category === 'regantes').length;
+  const orgCount = all.filter((e) => e.category === 'organismo').length;
+  const withTasksCount = all.filter((e) => (statsMap.get(e.code)?.total || 0) > 0).length;
+  const totalLinkedItems = state.items.filter((i) => Boolean(i.entityCode)).length;
+
+  dom.entTotal.textContent = String(totalCount);
+  dom.entMunicipal.textContent = String(muniCount);
+  dom.entMunicipalMeta.textContent = `${muniCount - elmCount} ayuntamientos · ${elmCount} E.L.M.`;
+  dom.entOtherAdm.textContent = String(mancCount + regCount + orgCount);
+  dom.entOtherAdmMeta.textContent = `${mancCount} mancomunidades · ${regCount} regantes · ${orgCount} org.`;
+  dom.entWithTasks.textContent = String(withTasksCount);
+  dom.entWithTasksMeta.textContent = `${totalLinkedItems} ${totalLinkedItems === 1 ? 'registro vinculado' : 'registros vinculados'} en total`;
+
+  const q = normalizeSearchText(state.entitySearch);
+  const filtered = all.filter((ent) => {
+    if (state.entityFilter === 'with_tasks') {
+      if ((statsMap.get(ent.code)?.total || 0) === 0) return false;
+    } else if (state.entityFilter !== 'all' && ent.category !== state.entityFilter) {
+      return false;
+    }
+    if (q) {
+      const hay = normalizeSearchText(`${ent.code} ${ent.name} ${ent.notes || ''}`);
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  dom.entitiesResultsCounter.textContent = `Mostrando ${filtered.length} de ${totalCount}`;
+
+  if (filtered.length === 0) {
+    const emptyMsg =
+      state.entityFilter === 'with_tasks' && !q
+        ? `No hay ninguna entidad con tareas vinculadas todavía. <button type="button" class="link-btn" data-entity-show-all="1" style="margin-left:6px">Ver las ${totalCount} entidades</button>`
+        : 'No se encontraron entidades con el filtro aplicado.';
+    dom.entitiesTableBody.innerHTML = `
+      <tr>
+        <td colspan="5" class="table-empty">${emptyMsg}</td>
+      </tr>
+    `;
+    return;
+  }
+
+  dom.entitiesTableBody.innerHTML = filtered
+    .map((ent) => {
+      const st = statsMap.get(ent.code) || { total: 0, open: 0 };
+      const catLabel = getEntityCategoryLabel(ent.category);
+      const taskPillHtml =
+        st.total > 0
+          ? `<button type="button" class="entity-task-pill" data-entity-view-tasks="${escapeHtml(ent.code)}" title="Ver tareas vinculadas a ${escapeHtml(ent.name)}">
+               <span>${st.total} ${st.total === 1 ? 'tarea' : 'tareas'}</span>
+               ${st.open > 0 ? `<span style="opacity:0.8">(${st.open} ab.)</span>` : ''}
+             </button>`
+          : '<span class="entity-task-pill entity-task-pill--zero">Sin tareas</span>';
+
+      return `
+        <tr>
+          <td><span class="code-chip">${escapeHtml(ent.code)}</span></td>
+          <td>
+            <div class="entity-name-cell">
+              <div class="entity-name-cell__main">
+                <span>${escapeHtml(ent.name)}</span>
+                ${!ent.active ? '<span class="entity-inactive-tag">No usar</span>' : ''}
+              </div>
+              ${ent.notes ? `<span class="entity-name-cell__notes">${escapeHtml(ent.notes)}</span>` : ''}
+            </div>
+          </td>
+          <td><span class="entity-cat-badge entity-cat-badge--${escapeHtml(ent.category)}">${escapeHtml(catLabel)}</span></td>
+          <td>${taskPillHtml}</td>
+          <td class="col-actions">
+            <div class="entity-row-actions">
+              <button type="button" class="btn btn--emerald-ghost btn--xs" data-entity-new-task="${escapeHtml(ent.code)}" title="Crear nueva tarea para ${escapeHtml(ent.name)}">
+                + Tarea
+              </button>
+              <button type="button" class="btn btn--secondary btn--xs" data-entity-edit="${escapeHtml(ent.id)}" title="Editar datos de la entidad">
+                Editar
+              </button>
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+/* ==========================================================================
+   SECCIÓN NOTAS (TABLERO POST-IT v2.0)
+   ========================================================================== */
+
+function formatNoteTimestampEs(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) return `Hoy · ${hh}:${mm}`;
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    date.getFullYear() === yesterday.getFullYear() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getDate() === yesterday.getDate();
+  if (isYesterday) return `Ayer · ${hh}:${mm}`;
+
+  const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  return `${date.getDate()} ${months[date.getMonth()]} · ${hh}:${mm}`;
+}
+
+function getFilteredNotes() {
+  const q = normalizeSearchText(state.noteSearch);
+  return state.notes.filter((note) => {
+    if (state.noteScope === 'archived') {
+      if (!note.archived) return false;
+    } else if (state.noteScope === 'pinned') {
+      if (note.archived || !note.pinned) return false;
+    } else {
+      if (note.archived) return false;
+    }
+
+    if (state.noteCategoryFilter !== 'all' && note.category !== state.noteCategoryFilter) {
+      return false;
+    }
+
+    if (state.noteColorFilter !== 'all' && note.color !== state.noteColorFilter) {
+      return false;
+    }
+
+    if (q) {
+      const haystack = normalizeSearchText(
+        `${note.title} ${note.content} ${note.entityCode} ${note.entityName} ${NOTE_CATEGORY_META[note.category]?.label || ''}`
+      );
+      if (!haystack.includes(q)) return false;
+    }
+
+    return true;
+  });
+}
+
+function buildPostitCardHtml(note) {
+  const catLabel = NOTE_CATEGORY_META[note.category]?.label || 'General';
+  const titleHtml = note.title
+    ? `<h3 class="postit-card__title">${escapeHtml(note.title)}</h3>`
+    : '';
+  const bodyHtml = note.content
+    ? `<p class="postit-card__text">${escapeHtml(note.content)}</p>`
+    : '';
+  const entityHtml = note.entityCode
+    ? `<span class="postit-card__entity" title="${escapeHtml(`${note.entityCode} · ${note.entityName || note.entityCode}`)}">🏛 ${escapeHtml(note.entityCode)} · ${escapeHtml(note.entityName || note.entityCode)}</span>`
+    : '';
+  const swatchesHtml = NOTE_COLORS.map(
+    (c) =>
+      `<button type="button" class="note-swatch note-swatch--${c}${note.color === c ? ' is-active' : ''}" data-note-recolor="${c}" data-note-id="${escapeHtml(note.id)}" title="Cambiar a ${NOTE_COLOR_META[c]?.label || c}" aria-label="Cambiar color a ${NOTE_COLOR_META[c]?.label || c}"></button>`
+  ).join('');
+
+  return `
+    <article class="postit-card" data-note-card="${escapeHtml(note.id)}" data-note-color="${escapeHtml(note.color || 'amarillo')}" draggable="true">
+      <div class="postit-card__band">
+        <span class="postit-card__cat">${escapeHtml(catLabel)}</span>
+        <div class="postit-card__top-actions">
+          <button type="button" class="note-icon-btn${note.pinned ? ' is-pinned' : ''}" data-note-pin="${escapeHtml(note.id)}" title="${note.pinned ? 'Desfijar nota' : 'Fijar nota arriba'}" aria-label="${note.pinned ? 'Desfijar nota' : 'Fijar nota arriba'}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="${note.pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 17v5"></path>
+              <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path>
+            </svg>
+          </button>
+          <button type="button" class="note-icon-btn" data-note-duplicate="${escapeHtml(note.id)}" title="Duplicar nota" aria-label="Duplicar nota">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+          </button>
+          <button type="button" class="note-icon-btn" data-note-archive="${escapeHtml(note.id)}" title="${note.archived ? 'Restaurar nota' : 'Archivar nota'}" aria-label="${note.archived ? 'Restaurar nota' : 'Archivar nota'}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="21 8 21 21 3 21 3 8"></polyline>
+              <rect x="1" y="3" width="22" height="5"></rect>
+              <line x1="10" y1="12" x2="14" y2="12"></line>
+            </svg>
+          </button>
+          <button type="button" class="note-icon-btn note-icon-btn--danger" data-note-delete="${escapeHtml(note.id)}" title="Eliminar nota" aria-label="Eliminar nota">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              <path d="M10 11v6"></path>
+              <path d="M14 11v6"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="postit-card__body" data-note-edit="${escapeHtml(note.id)}" role="button" tabindex="0" title="Haz clic para editar esta nota">
+        ${titleHtml}
+        ${bodyHtml}
+        ${entityHtml}
+      </div>
+
+      <div class="postit-card__palette" aria-label="Cambiar color rápido">
+        ${swatchesHtml}
+      </div>
+
+      <footer class="postit-card__footer">
+        <span class="postit-card__meta">${escapeHtml(formatNoteTimestampEs(note.updatedAt || note.createdAt))}</span>
+        <div class="postit-card__actions">
+          <button type="button" class="postit-card__task-btn" data-note-to-task="${escapeHtml(note.id)}" title="Convertir esta nota en una tarea formal">
+            → Tarea
+          </button>
+        </div>
+      </footer>
+    </article>
+  `;
+}
+
+function renderNotesSection() {
+  if (!dom.sectionNotas) return;
+
+  if (dom.notesLocalBanner) {
+    dom.notesLocalBanner.hidden = storage.getNotesStorageMode() !== 'local';
+  }
+
+  const filtered = getFilteredNotes();
+  const totalInScope = state.notes.filter((n) =>
+    state.noteScope === 'archived'
+      ? n.archived
+      : state.noteScope === 'pinned'
+      ? !n.archived && n.pinned
+      : !n.archived
+  ).length;
+
+  if (dom.notesResultsCounter) {
+    dom.notesResultsCounter.textContent =
+      filtered.length === totalInScope
+        ? `${filtered.length} ${filtered.length === 1 ? 'nota' : 'notas'}`
+        : `Mostrando ${filtered.length} de ${totalInScope}`;
+  }
+
+  if (filtered.length === 0) {
+    dom.notesPinnedBlock.hidden = true;
+    dom.notesOtherBlock.hidden = true;
+    dom.notesEmptyState.hidden = false;
+    const hasFilter =
+      Boolean(state.noteSearch.trim()) ||
+      state.noteCategoryFilter !== 'all' ||
+      state.noteColorFilter !== 'all';
+    if (hasFilter) {
+      dom.notesEmptyTitle.textContent = 'No hay notas que coincidan con los filtros';
+      dom.notesEmptyDesc.textContent = 'Prueba a limpiar el buscador o seleccionar otra etiqueta o color.';
+    } else if (state.noteScope === 'archived') {
+      dom.notesEmptyTitle.textContent = 'No tienes notas archivadas';
+      dom.notesEmptyDesc.textContent = 'Cuando archives un post-it desde el tablero aparecerá aquí para consulta o restauración.';
+    } else if (state.noteScope === 'pinned') {
+      dom.notesEmptyTitle.textContent = 'Aún no hay notas fijadas';
+      dom.notesEmptyDesc.textContent = 'Pulsa el icono de chincheta en cualquier post-it para mantenerlo siempre arriba.';
+    } else {
+      dom.notesEmptyTitle.textContent = 'Tu corcho de Post-its está vacío';
+      dom.notesEmptyDesc.textContent =
+        'Escribe arriba tu primera nota rápida o pulsa «Nueva nota» para fijar recordatorios, llamadas o ideas del servicio.';
+    }
+    return;
+  }
+
+  dom.notesEmptyState.hidden = true;
+
+  if (state.noteScope === 'active') {
+    const pinned = filtered.filter((n) => n.pinned);
+    const others = filtered.filter((n) => !n.pinned);
+
+    if (pinned.length > 0) {
+      dom.notesPinnedBlock.hidden = false;
+      dom.notesPinnedCount.textContent = String(pinned.length);
+      dom.notesPinnedGrid.innerHTML = pinned.map(buildPostitCardHtml).join('');
+    } else {
+      dom.notesPinnedBlock.hidden = true;
+      dom.notesPinnedGrid.innerHTML = '';
+    }
+
+    if (others.length > 0) {
+      dom.notesOtherBlock.hidden = false;
+      dom.notesOtherHeader.hidden = pinned.length === 0;
+      dom.notesOtherLabel.textContent = 'OTRAS NOTAS';
+      dom.notesOtherCount.textContent = String(others.length);
+      dom.notesGrid.innerHTML = others.map(buildPostitCardHtml).join('');
+    } else {
+      dom.notesOtherBlock.hidden = true;
+      dom.notesGrid.innerHTML = '';
+    }
+  } else {
+    dom.notesPinnedBlock.hidden = true;
+    dom.notesPinnedGrid.innerHTML = '';
+    dom.notesOtherBlock.hidden = false;
+    dom.notesOtherHeader.hidden = false;
+    dom.notesOtherLabel.textContent = state.noteScope === 'archived' ? 'ARCHIVADAS' : 'FIJADAS';
+    dom.notesOtherCount.textContent = String(filtered.length);
+    dom.notesGrid.innerHTML = filtered.map(buildPostitCardHtml).join('');
+  }
+}
+
+function setQuickNoteColor(color) {
+  const safeColor = NOTE_COLORS.includes(color) ? color : 'amarillo';
+  state.quickNoteColor = safeColor;
+  if (dom.noteQuickForm) dom.noteQuickForm.dataset.noteColor = safeColor;
+  if (dom.noteQuickColorGroup) {
+    dom.noteQuickColorGroup.querySelectorAll('[data-quick-color]').forEach((btn) => {
+      const active = btn.dataset.quickColor === safeColor;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+  }
+}
+
+function setQuickNotePinned(pinned) {
+  state.quickNotePinned = Boolean(pinned);
+  if (dom.btnNoteQuickPin) {
+    dom.btnNoteQuickPin.classList.toggle('is-pinned', state.quickNotePinned);
+    dom.btnNoteQuickPin.setAttribute('aria-pressed', String(state.quickNotePinned));
+  }
+}
+
+function setNoteModalColor(color) {
+  const safeColor = NOTE_COLORS.includes(color) ? color : 'amarillo';
+  if (dom.noteColorInput) dom.noteColorInput.value = safeColor;
+  if (dom.noteModal) dom.noteModal.dataset.noteColor = safeColor;
+  if (dom.noteModalColorGroup) {
+    dom.noteModalColorGroup.querySelectorAll('[data-modal-note-color]').forEach((btn) => {
+      const active = btn.dataset.modalNoteColor === safeColor;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+  }
+}
+
+function setNoteModalEntity(entityCode, fallbackName = '') {
+  const cleanCode = String(entityCode || '').trim();
+  if (!cleanCode) {
+    dom.noteEntityCode.value = '';
+    dom.noteEntitySearch.value = '';
+    dom.noteEntityHint.textContent = 'Sin entidad vinculada.';
+    dom.btnClearNoteEntity.hidden = true;
+    return;
+  }
+  const ent = getEntityByCode(cleanCode);
+  const code = ent?.code || cleanCode;
+  const name = ent?.name || fallbackName || cleanCode;
+  dom.noteEntityCode.value = code;
+  dom.noteEntitySearch.value = `${code} · ${name}`;
+  dom.noteEntityHint.textContent = `Vinculada a ${code} · ${name}.`;
+  dom.btnClearNoteEntity.hidden = false;
+}
+
+function closeNoteEntityDropdown() {
+  if (dom.noteEntityDropdown) dom.noteEntityDropdown.hidden = true;
+}
+
+function renderNoteEntityDropdown(query = '') {
+  if (!dom.noteEntityDropdown) return;
+  const q = normalizeSearchText(query);
+  const currentCode = dom.noteEntityCode.value.trim();
+  const activeEntities = state.entities.filter((e) => e.active !== false);
+  const matches = q
+    ? activeEntities.filter((e) => normalizeSearchText(`${e.code} ${e.name}`).includes(q))
+    : activeEntities;
+  const sliced = matches.slice(0, 35);
+
+  if (sliced.length === 0) {
+    dom.noteEntityDropdown.innerHTML =
+      '<div class="entity-combobox__empty">Sin coincidencias en el catálogo de entidades.</div>';
+  } else {
+    dom.noteEntityDropdown.innerHTML = sliced
+      .map(
+        (ent) => `
+          <button type="button" class="entity-combobox__option${ent.code === currentCode ? ' is-selected' : ''}" data-note-entity-opt="${escapeHtml(ent.code)}" role="option">
+            <span class="entity-combobox__option-main">
+              <span class="entity-code-chip">${escapeHtml(ent.code)}</span>
+              <span class="entity-combobox__option-name">${escapeHtml(ent.name)}</span>
+            </span>
+          </button>
+        `
+      )
+      .join('');
+  }
+  dom.noteEntityDropdown.hidden = false;
+}
+
+function openCreateNoteModal(prefill = {}) {
+  state.editingNoteId = null;
+  dom.noteForm.reset();
+  dom.noteId.value = '';
+  dom.noteContentError.hidden = true;
+  dom.noteTitleInput.value = prefill.title || '';
+  dom.noteContentInput.value = prefill.content || '';
+  dom.noteCategoryInput.value = prefill.category || state.quickNoteCategory || 'general';
+  dom.notePinnedInput.checked = Boolean(prefill.pinned ?? state.quickNotePinned);
+  dom.noteArchivedInput.checked = false;
+  dom.noteArchivedToggleWrap.hidden = true;
+  setNoteModalColor(prefill.color || state.quickNoteColor || 'amarillo');
+  setNoteModalEntity(prefill.entityCode || '', prefill.entityName || '');
+  closeNoteEntityDropdown();
+
+  dom.noteModalTitle.textContent = 'Nueva nota Post-it';
+  dom.noteModalSubtitle.textContent = 'Guarda un apunte rápido, elige color y opcionalmente vincúlalo a una entidad.';
+  dom.btnSubmitNote.textContent = 'Pegar nota';
+  dom.btnDeleteNoteModal.hidden = true;
+  dom.btnConvertNoteToTask.hidden = true;
+
+  dom.noteModalBackdrop.hidden = false;
+  dom.noteTitleInput.focus();
+}
+
+function openEditNoteModal(noteId) {
+  const note = state.notes.find((n) => n.id === noteId);
+  if (!note) return;
+
+  state.editingNoteId = note.id;
+  dom.noteForm.reset();
+  dom.noteId.value = note.id;
+  dom.noteContentError.hidden = true;
+  dom.noteTitleInput.value = note.title || '';
+  dom.noteContentInput.value = note.content || '';
+  dom.noteCategoryInput.value = note.category || 'general';
+  dom.notePinnedInput.checked = Boolean(note.pinned);
+  dom.noteArchivedInput.checked = Boolean(note.archived);
+  dom.noteArchivedToggleWrap.hidden = false;
+  setNoteModalColor(note.color || 'amarillo');
+  setNoteModalEntity(note.entityCode || '', note.entityName || '');
+  closeNoteEntityDropdown();
+
+  dom.noteModalTitle.textContent = 'Editar nota Post-it';
+  dom.noteModalSubtitle.textContent = note.updatedAt
+    ? `Última edición: ${formatNoteTimestampEs(note.updatedAt)}`
+    : 'Actualiza el contenido, color o entidad vinculada.';
+  dom.btnSubmitNote.textContent = 'Guardar cambios';
+  dom.btnDeleteNoteModal.hidden = false;
+  dom.btnConvertNoteToTask.hidden = false;
+
+  dom.noteModalBackdrop.hidden = false;
+  dom.noteContentInput.focus();
+}
+
+function closeNoteModal() {
+  if (!dom.noteModalBackdrop) return;
+  dom.noteModalBackdrop.hidden = true;
+  closeNoteEntityDropdown();
+  state.editingNoteId = null;
+}
+
+async function handleSaveNoteForm(event) {
+  event.preventDefault();
+  const title = dom.noteTitleInput.value.trim();
+  const content = dom.noteContentInput.value.trim();
+  if (!title && !content) {
+    dom.noteContentError.hidden = false;
+    dom.noteContentInput.focus();
+    return;
+  }
+  dom.noteContentError.hidden = true;
+
+  const existing = state.editingNoteId
+    ? state.notes.find((n) => n.id === state.editingNoteId)
+    : null;
+  const entityCode = dom.noteEntityCode.value.trim();
+  const matchedEntity = entityCode ? getEntityByCode(entityCode) : null;
+
+  const payload = {
+    ...(existing || {}),
+    title,
+    content,
+    color: dom.noteColorInput.value || 'amarillo',
+    category: dom.noteCategoryInput.value || 'general',
+    pinned: dom.notePinnedInput.checked,
+    archived: existing ? dom.noteArchivedInput.checked : false,
+    entityCode,
+    entityName: matchedEntity?.name || (entityCode ? existing?.entityName || '' : ''),
+    position: existing ? existing.position : 0,
+  };
+
+  try {
+    const saved = await storage.saveNote(payload);
+    if (existing) {
+      state.notes = state.notes.map((n) => (n.id === saved.id ? saved : n));
+      showToast('Nota actualizada');
+    } else {
+      state.notes = [saved, ...state.notes];
+      showToast('Post-it añadido al tablero');
+    }
+    closeNoteModal();
+    renderAll();
+  } catch (error) {
+    showToast(error.message || 'No se pudo guardar la nota.', { variant: 'error' });
+  }
+}
+
+async function handleQuickNoteSubmit(event) {
+  event.preventDefault();
+  const title = dom.noteQuickTitle.value.trim();
+  const content = dom.noteQuickContent.value.trim();
+  if (!title && !content) {
+    dom.noteQuickContent.focus();
+    showToast('Escribe un título o contenido para crear la nota.', { variant: 'error' });
+    return;
+  }
+
+  try {
+    const saved = await storage.saveNote({
+      title,
+      content,
+      color: state.quickNoteColor,
+      category: dom.noteQuickCategory.value || 'general',
+      pinned: state.quickNotePinned,
+      archived: false,
+      position: 0,
+    });
+    state.notes = [saved, ...state.notes];
+    dom.noteQuickTitle.value = '';
+    dom.noteQuickContent.value = '';
+    setQuickNotePinned(false);
+    if (state.noteScope === 'archived') {
+      state.noteScope = 'active';
+      dom.noteScopeSwitch?.querySelectorAll('[data-note-scope]').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.noteScope === 'active');
+      });
+    }
+    renderAll();
+    showToast('Post-it pegado en el tablero');
+  } catch (error) {
+    showToast(error.message || 'No se pudo crear la nota.', { variant: 'error' });
+  }
+}
+
+async function handlePatchNote(noteId, patch, toastMessage = '') {
+  const existing = state.notes.find((n) => n.id === noteId);
+  if (!existing) return;
+  try {
+    const saved = await storage.saveNote({ ...existing, ...patch });
+    state.notes = state.notes.map((n) => (n.id === saved.id ? saved : n));
+    renderAll();
+    if (toastMessage) showToast(toastMessage);
+  } catch (error) {
+    showToast(error.message || 'No se pudo actualizar la nota.', { variant: 'error' });
+  }
+}
+
+async function handleDuplicateNote(noteId) {
+  const existing = state.notes.find((n) => n.id === noteId);
+  if (!existing) return;
+  try {
+    const copy = await storage.saveNote({
+      title: existing.title ? `${existing.title} (copia)` : '',
+      content: existing.content,
+      color: existing.color,
+      category: existing.category,
+      pinned: existing.pinned,
+      archived: false,
+      entityCode: existing.entityCode,
+      entityName: existing.entityName,
+      position: existing.position,
+    });
+    state.notes = [copy, ...state.notes];
+    renderAll();
+    showToast('Nota duplicada');
+  } catch (error) {
+    showToast(error.message || 'No se pudo duplicar la nota.', { variant: 'error' });
+  }
+}
+
+function handleDeleteNote(noteId) {
+  const existing = state.notes.find((n) => n.id === noteId);
+  if (!existing) return;
+  openConfirmDialog({
+    title: 'Eliminar nota Post-it',
+    text: `¿Seguro que deseas eliminar ${existing.title ? `«${existing.title}»` : 'esta nota'} de forma permanente?`,
+    buttonLabel: 'Eliminar',
+    onConfirm: async () => {
+      await storage.deleteNote(noteId);
+      state.notes = state.notes.filter((n) => n.id !== noteId);
+      closeNoteModal();
+      renderAll();
+      showToast('Nota eliminada');
+    },
+  });
+}
+
+function handleConvertNoteToTask(noteId) {
+  const note = state.notes.find((n) => n.id === noteId);
+  if (!note) return;
+  closeNoteModal();
+  const fallbackTitle = note.content
+    ? note.content.split('\n')[0].slice(0, 90)
+    : 'Tarea desde nota Post-it';
+  openCreateModal({
+    defaultType: 'tarea',
+    defaultEntityCode: note.entityCode || null,
+    defaultTitle: note.title || fallbackTitle,
+    defaultDescription: note.content || '',
+  });
+  showToast('Datos de la nota cargados en el formulario de tarea');
+}
+
+async function handleNoteReorder(sourceId, targetId) {
+  if (!sourceId || !targetId || sourceId === targetId) return;
+  const sourceNote = state.notes.find((n) => n.id === sourceId);
+  const targetNote = state.notes.find((n) => n.id === targetId);
+  if (!sourceNote || !targetNote) return;
+
+  // Si se arrastra entre fijadas y no fijadas, alinear el estado de fijado con el destino
+  if (Boolean(sourceNote.pinned) !== Boolean(targetNote.pinned)) {
+    sourceNote.pinned = Boolean(targetNote.pinned);
+    await storage.saveNote(sourceNote);
+  }
+
+  const ordered = state.notes.filter((n) => n.id !== sourceId);
+  const targetIdx = ordered.findIndex((n) => n.id === targetId);
+  if (targetIdx < 0) return;
+  ordered.splice(targetIdx, 0, sourceNote);
+
+  try {
+    state.notes = await storage.reorderNotes(ordered.map((n) => n.id));
+    renderAll();
+  } catch (error) {
+    showToast(error.message || 'No se pudo reordenar la nota.', { variant: 'error' });
+  }
+}
+
+/* ==========================================================================
+   SECCIÓN CONFIGURACIÓN
+   ========================================================================== */
+
+function renderSettingsSection() {
+  dom.settingsItemsCount.textContent = String(state.items.length);
+  dom.settingsProfilesCount.textContent = String(getCombinedProfiles().length);
+  if (dom.settingsEntitiesCount) dom.settingsEntitiesCount.textContent = String(state.entities.length);
+  if (dom.settingsNotesCount) dom.settingsNotesCount.textContent = String(state.notes.length);
+}
+
+/* ==========================================================================
+   Renderizado Global
+   ========================================================================== */
+
+function renderAll() {
+  updateSidebarCounts();
+
+  if (state.section === 'resumen') {
+    renderResumenSection();
+  } else if (['tablero', 'tareas', 'incidencias'].includes(state.section)) {
+    const scoped = getScopedBoardItems();
+    const itemsBeforeStatus = getBoardItemsWithoutStatusFilter();
+    const filtered =
+      state.filters.status && state.filters.status !== 'all'
+        ? itemsBeforeStatus.filter((item) => item.status === state.filters.status)
+        : itemsBeforeStatus;
+    renderMetrics();
+    renderStatusFilterBar(itemsBeforeStatus);
+    dom.btnClearFilters.hidden = !hasActiveBoardFilters();
+    dom.resultsCounter.textContent = `Mostrando ${filtered.length} de ${scoped.length}`;
+
+    if (state.view === 'kanban') {
+      dom.kanbanBoard.hidden = false;
+      dom.listView.hidden = true;
+      renderKanban(filtered);
+    } else {
+      dom.kanbanBoard.hidden = true;
+      dom.listView.hidden = false;
+      renderListView(filtered);
+    }
+  } else if (state.section === 'notas') {
+    renderNotesSection();
+  } else if (state.section === 'equipo') {
+    renderTeamSheets();
+  } else if (state.section === 'colaboradores') {
+    renderCollaboratorsSection();
+  } else if (state.section === 'entidades') {
+    renderEntitiesSection();
+  } else if (state.section === 'configuracion') {
+    renderSettingsSection();
+  }
+
+  // Si la ficha modal detallada de un miembro está abierta, mantenerla sincronizada
+  if (!dom.memberDetailBackdrop.hidden && state.memberDetailName) {
+    renderMemberDetailModalContent(state.memberDetailName);
+  }
+}
+
+/* ==========================================================================
+   Operaciones Asíncronas (storage.js)
+   ========================================================================== */
+
+async function loadInitialData() {
+  try {
+    const [items, profiles, entities, notes, settings] = await Promise.all([
+      storage.getAll(),
+      storage.getTeamProfiles(),
+      storage.getEntities(),
+      storage.getNotes(),
+      storage.getSettings(),
+    ]);
+    state.items = items;
+    state.profiles = profiles;
+    state.entities = entities;
+    state.notes = notes;
+    state.settings = settings;
+    state.view = settings.defaultView || 'kanban';
+    updateViewSwitchButtons();
+    applySettingsToUi();
+    syncAssigneeSelects();
+    syncEntityFilterSelect();
+    renderAll();
+  } catch (error) {
+    showToast(`Error cargando datos: ${error.message}`, { variant: 'error' });
+  }
+}
+
+async function handleStatusChange(itemId, newStatus) {
+  const existing = state.items.find((i) => i.id === itemId);
+  if (!existing || existing.status === newStatus) return;
+
+  try {
+    const updated = await storage.update(itemId, { status: newStatus });
+    state.items = state.items.map((item) => (item.id === itemId ? updated : item));
+    renderAll();
+    showToast(`${updated.code} movido a ${STATUS_CONFIG[newStatus].label}`);
+  } catch (error) {
+    showToast(error.message || 'No se pudo actualizar el estado.', { variant: 'error' });
+    renderAll();
+  }
+}
+
+function isSubtaskOverdue(sub) {
+  return Boolean(sub.dueDate) && sub.status !== 'resuelto' && sub.dueDate < getTodayIso();
+}
+
+async function handleAddSubtask(itemId, subtaskData) {
+  const cleanTitle = String(subtaskData?.title ?? '').trim();
+  if (!cleanTitle) return;
+  try {
+    const updated = await storage.addSubtask(itemId, {
+      title: cleanTitle,
+      comment: String(subtaskData?.comment ?? '').trim(),
+      status: subtaskData?.status || 'pendiente',
+      dueDate: String(subtaskData?.dueDate ?? '').trim(),
+    });
+    state.items = state.items.map((item) => (item.id === itemId ? updated : item));
+    renderAll();
+    showToast(`Subtarea añadida a ${updated.code}`);
+  } catch (error) {
+    showToast(error.message || 'No se pudo añadir la subtarea.', { variant: 'error' });
+  }
+}
+
+async function handleUpdateSubtask(itemId, subtaskId, patch, { silent = false } = {}) {
+  try {
+    const updated = await storage.updateSubtask(itemId, subtaskId, patch);
+    state.items = state.items.map((item) => (item.id === itemId ? updated : item));
+    renderAll();
+    if (!silent) showToast(`Subtarea actualizada en ${updated.code}`);
+  } catch (error) {
+    showToast(error.message || 'No se pudo actualizar la subtarea.', { variant: 'error' });
+  }
+}
+
+async function handleToggleSubtask(itemId, subtaskId) {
+  try {
+    const updated = await storage.toggleSubtask(itemId, subtaskId);
+    state.items = state.items.map((item) => (item.id === itemId ? updated : item));
+    renderAll();
+  } catch (error) {
+    showToast(error.message || 'No se pudo actualizar la subtarea.', { variant: 'error' });
+  }
+}
+
+async function handleDeleteSubtask(itemId, subtaskId) {
+  try {
+    const updated = await storage.deleteSubtask(itemId, subtaskId);
+    state.items = state.items.map((item) => (item.id === itemId ? updated : item));
+    renderAll();
+    showToast(`Subtarea eliminada de ${updated.code}`);
+  } catch (error) {
+    showToast(error.message || 'No se pudo eliminar la subtarea.', { variant: 'error' });
+  }
+}
+
+async function handleSaveItemForm(event) {
+  event.preventDefault();
+  dom.itemTitleError.hidden = true;
+  dom.itemAssigneeError.hidden = true;
+
+  // Si el usuario escribió una subtarea pendiente en el compositor sin pulsar Añadir, incluirla automáticamente
+  const pendingDraftSub = dom.modalSubtaskInput.value.trim();
+  if (pendingDraftSub) {
+    const stVal = dom.modalSubtaskStatus.value || 'pendiente';
+    state.draftSubtasks.push({
+      id: `sub-draft-${Date.now()}`,
+      title: pendingDraftSub,
+      comment: dom.modalSubtaskComment.value.trim(),
+      status: stVal,
+      dueDate: dom.modalSubtaskDueDate.value.trim(),
+      done: stVal === 'resuelto',
+    });
+    dom.modalSubtaskInput.value = '';
+    dom.modalSubtaskComment.value = '';
+    dom.modalSubtaskStatus.value = 'pendiente';
+    dom.modalSubtaskDueDate.value = '';
+  }
+
+  const payload = {
+    type: dom.typeIncidencia.checked ? 'incidencia' : 'tarea',
+    title: dom.itemTitle.value.trim(),
+    description: dom.itemDescription.value.trim(),
+    assignee: dom.itemAssignee.value.trim(),
+    entityCode: dom.itemEntityCode.value.trim(),
+    priority: dom.itemPriority.value,
+    status: dom.itemStatus.value,
+    dueDate: dom.itemDueDate.value.trim(),
+    subtasks: state.draftSubtasks,
+  };
+
+  let isValid = true;
+  if (!payload.title) {
+    dom.itemTitleError.textContent = 'Introduce un título descriptivo.';
+    dom.itemTitleError.hidden = false;
+    dom.itemTitle.focus();
+    isValid = false;
+  }
+  if (!payload.assignee) {
+    dom.itemAssigneeError.textContent = 'Selecciona o añade un responsable.';
+    dom.itemAssigneeError.hidden = false;
+    if (isValid) dom.itemAssignee.focus();
+    isValid = false;
+  }
+  if (!isValid) return;
+
+  dom.btnSubmitItem.disabled = true;
+  try {
+    const cleanAttachments = [];
+    for (const att of state.draftAttachments) {
+      let provider = att.storageProvider || 'indexeddb';
+      if (att._pendingFile) {
+        const res = await storage.saveAttachmentBlob(att.storageKey, att._pendingFile);
+        provider = res.storageProvider || provider;
+      }
+      cleanAttachments.push({
+        id: att.id,
+        name: att.name,
+        mimeType: att.mimeType,
+        size: att.size,
+        extension: att.extension,
+        uploadedAt: att.uploadedAt,
+        storageProvider: provider,
+        storageKey: att.storageKey,
+      });
+    }
+    payload.attachments = cleanAttachments;
+
+    const removedKeys = [...state.removedAttachmentKeys];
+
+    if (state.editingId) {
+      const updated = await storage.update(state.editingId, payload);
+      if (removedKeys.length > 0) {
+        await Promise.all(removedKeys.map((k) => storage.deleteAttachmentBlob(k)));
+      }
+      state.items = state.items.map((i) => (i.id === updated.id ? updated : i));
+      state.profiles = await storage.getTeamProfiles();
+      syncAssigneeSelects();
+      syncEntityFilterSelect();
+      closeItemModal();
+      renderAll();
+      showToast(`${updated.code} actualizado correctamente`);
+    } else {
+      const created = await storage.create(payload);
+      if (removedKeys.length > 0) {
+        await Promise.all(removedKeys.map((k) => storage.deleteAttachmentBlob(k)));
+      }
+      state.items = [created, ...state.items];
+      state.profiles = await storage.getTeamProfiles();
+      syncAssigneeSelects();
+      syncEntityFilterSelect();
+      closeItemModal();
+      renderAll();
+      showToast(`${created.code} creado en ${STATUS_CONFIG[created.status].label}`);
+    }
+  } catch (error) {
+    showToast(error.message || 'Error guardando el registro.', { variant: 'error' });
+  } finally {
+    dom.btnSubmitItem.disabled = false;
+  }
+}
+
+async function handleExportJson() {
+  try {
+    const snapshot = await storage.exportSnapshot();
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `teamflow-backup-${getTodayIso()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Respaldo JSON exportado');
+  } catch (error) {
+    showToast(`No se pudo exportar: ${error.message}`, { variant: 'error' });
+  }
+}
+
+let cachedStandaloneHtml = '';
+let cachedStandaloneFilename = '';
+let copyResetTimer = null;
+
+async function buildStandaloneHtmlBundle() {
+  const snapshot = await storage.exportSnapshot();
+  const cloneRoot = document.documentElement.cloneNode(true);
+  const closeScriptRegex = new RegExp('<' + '/script', 'gi');
+
+  // 1. Limpiar enlaces externos (Google Fonts) y snapshots embebidos previos
+  cloneRoot
+    .querySelectorAll('link[href*="fonts.googleapis.com"], link[href*="fonts.gstatic.com"]')
+    .forEach((el) => el.remove());
+  cloneRoot.querySelector('#teamflowEmbeddedSnapshot')?.remove();
+
+  // 2. Restaurar estado visual inicial limpio en el clon (Resumen activo, sin toasts, modales ni código duplicado)
+  cloneRoot.dataset.theme = state.settings.theme || 'esmeralda-nordica';
+  const toastRegion = cloneRoot.querySelector('#toastRegion');
+  if (toastRegion) toastRegion.innerHTML = '';
+
+  const exportTextarea = cloneRoot.querySelector('#htmlExportCode');
+  if (exportTextarea) {
+    exportTextarea.textContent = '';
+    exportTextarea.value = '';
+  }
+
+  cloneRoot.querySelectorAll('.modal-backdrop').forEach((el) => el.setAttribute('hidden', ''));
+  const overlay = cloneRoot.querySelector('#sidebarOverlay');
+  if (overlay) overlay.setAttribute('hidden', '');
+  cloneRoot.querySelector('#sidebar')?.classList.remove('is-open');
+
+  const sectionIds = [
+    'sectionResumen',
+    'sectionBoard',
+    'sectionNotas',
+    'sectionEquipo',
+    'sectionColaboradores',
+    'sectionEntidades',
+    'sectionConfiguracion',
+  ];
+  for (const sid of sectionIds) {
+    const secEl = cloneRoot.querySelector(`#${sid}`);
+    if (!secEl) continue;
+    if (sid === 'sectionResumen') secEl.removeAttribute('hidden');
+    else secEl.setAttribute('hidden', '');
+  }
+
+  cloneRoot.querySelectorAll('.nav-item[data-section]').forEach((navBtn) => {
+    const isResumen = navBtn.dataset.section === 'resumen';
+    navBtn.classList.toggle('is-active', isResumen);
+    if (isResumen) navBtn.setAttribute('aria-current', 'page');
+    else navBtn.removeAttribute('aria-current');
+  });
+
+  // Vaciar contenedores dinámicos que se repueblan al arrancar
+  cloneRoot.querySelectorAll('.kanban-column__body').forEach((el) => {
+    el.innerHTML = '';
+  });
+  const dynamicIds = [
+    'listTableBody',
+    'memberSheetsGrid',
+    'collabList',
+    'entitiesTableBody',
+    'notesPinnedGrid',
+    'notesGrid',
+    'orgHierarchyBanner',
+    'modalAttachmentsList',
+    'docPreviewBody',
+  ];
+  for (const did of dynamicIds) {
+    const el = cloneRoot.querySelector(`#${did}`);
+    if (el) el.innerHTML = '';
+  }
+  cloneRoot.querySelector('#phaseLineChartWrap svg.line-chart-svg')?.remove();
+  const chartTip = cloneRoot.querySelector('#chartTooltip');
+  if (chartTip) chartTip.setAttribute('hidden', '');
+
+  // 3. Si estamos en versión modular (styles.css + app.js), empaquetar inline para que sea 100% autocontenido
+  const cssLink = cloneRoot.querySelector('link[rel="stylesheet"][href="styles.css"]');
+  const moduleScript = cloneRoot.querySelector('script[type="module"][src="app.js"]');
+
+  if (cssLink) {
+    const cssResp = await fetch('./styles.css', { cache: 'no-store' });
+    if (!cssResp.ok) throw new Error('No se pudo leer styles.css para empaquetar la aplicación.');
+    const cssText = await cssResp.text();
+    const styleEl = document.createElement('style');
+    styleEl.textContent = cssText;
+    cssLink.replaceWith(styleEl);
+  }
+
+  let mainScriptNode = moduleScript;
+  if (moduleScript) {
+    const [storageResp, appResp] = await Promise.all([
+      fetch('./storage.js', { cache: 'no-store' }),
+      fetch('./app.js', { cache: 'no-store' }),
+    ]);
+    if (!storageResp.ok || !appResp.ok) {
+      throw new Error('No se pudieron leer storage.js y app.js para empaquetar la aplicación.');
+    }
+    const [storageCode, appCode] = await Promise.all([storageResp.text(), appResp.text()]);
+    const storageClean = storageCode
+      .replace(/^export\s+default\s+storage;\s*$/gm, '')
+      .replace(/^export\s+(?=(?:const|async\s+function|function)\b)/gm, '');
+    const appClean = appCode.replace(
+      /^import\s+\{[^}]+\}\s+from\s+['"]\.\/storage\.js['"];\s*$/gm,
+      ''
+    );
+    const bundledJs = `(() => {\n'use strict';\n${storageClean}\n\n${appClean}\n})();\n`.replace(
+      closeScriptRegex,
+      '<\\/script'
+    );
+
+    const inlineScript = document.createElement('script');
+    inlineScript.textContent = bundledJs;
+    moduleScript.replaceWith(inlineScript);
+    mainScriptNode = inlineScript;
+  } else {
+    const bodyScripts = cloneRoot.querySelectorAll('body script');
+    mainScriptNode = bodyScripts[bodyScripts.length - 1] || null;
+  }
+
+  // 4. Embeber snapshot actual como semilla inicial si se abre en otro navegador sin localStorage previo
+  const safeSnapshotJson = JSON.stringify(snapshot).replace(/</g, '\\u003c');
+  const snapshotScript = document.createElement('script');
+  snapshotScript.id = 'teamflowEmbeddedSnapshot';
+  snapshotScript.textContent = `window.__TEAMFLOW_EMBEDDED_SNAPSHOT__ = ${safeSnapshotJson};`;
+
+  const cloneBody = cloneRoot.querySelector('body');
+  if (mainScriptNode && mainScriptNode.parentNode) {
+    mainScriptNode.parentNode.insertBefore(snapshotScript, mainScriptNode);
+  } else if (cloneBody) {
+    cloneBody.appendChild(snapshotScript);
+  }
+
+  const html = `<!DOCTYPE html>\n${cloneRoot.outerHTML}`;
+  const filename = `teamflow-app-${getTodayIso()}.html`;
+  const byteSize = new Blob([html], { type: 'text/html;charset=utf-8' }).size;
+  const lineCount = html.split('\n').length;
+
+  return { html, filename, byteSize, lineCount, snapshot };
+}
+
+async function handleDownloadStandaloneHtml() {
+  const btn = dom.btnSettingsDownloadHtml;
+  const originalLabel = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Generando HTML...';
+  }
+
+  try {
+    const bundle = await buildStandaloneHtmlBundle();
+    cachedStandaloneHtml = bundle.html;
+    cachedStandaloneFilename = bundle.filename;
+
+    const kb = (bundle.byteSize / 1024).toFixed(1);
+    const themeLabel = THEME_META[state.settings.theme]?.label || state.settings.theme;
+    dom.htmlExportFilename.textContent = bundle.filename;
+    dom.htmlExportSize.textContent = `${kb} KB`;
+    dom.htmlExportStats.textContent = `${bundle.snapshot.items.length} registros · ${bundle.snapshot.profiles.length} perfiles · ${themeLabel}`;
+    dom.htmlExportLines.textContent = `${bundle.lineCount.toLocaleString('es-ES')} líneas`;
+    dom.htmlExportCode.value = bundle.html;
+    dom.htmlExportCode.scrollTop = 0;
+    dom.btnCopyHtmlCodeLabel.textContent = 'Copiar código HTML';
+    dom.htmlExportStatus.textContent =
+      'Código HTML autocontenido listo. Elige "Guardar archivo HTML..." o "Copiar código HTML".';
+
+    dom.htmlExportModalBackdrop.hidden = false;
+  } catch (error) {
+    showToast(error.message || 'No se pudo generar el archivo HTML.', { variant: 'error' });
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalLabel || '↓ Descargar aplicación HTML';
+    }
+  }
+}
+
+function closeHtmlExportModal() {
+  dom.htmlExportModalBackdrop.hidden = true;
+}
+
+async function saveGeneratedHtmlToDisk() {
+  if (!cachedStandaloneHtml) return;
+  const filename = cachedStandaloneFilename || `teamflow-app-${getTodayIso()}.html`;
+
+  // 1. Intentar diálogo nativo "Guardar como..." (pregunta dónde guardar el fichero)
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      const fileHandle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [
+          {
+            description: 'Aplicación web HTML autocontenida',
+            accept: { 'text/html': ['.html', '.htm'] },
+          },
+        ],
+      });
+      const writable = await fileHandle.createWritable();
+      await writable.write(new Blob([cachedStandaloneHtml], { type: 'text/html;charset=utf-8' }));
+      await writable.close();
+      dom.htmlExportStatus.textContent = `Archivo guardado correctamente como "${fileHandle.name || filename}".`;
+      showToast(`Guardado: ${fileHandle.name || filename}`);
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        dom.htmlExportStatus.textContent = 'Guardado cancelado. Puedes reintentarlo o copiar el código HTML.';
+        return;
+      }
+      // Si el visor/iframe bloquea showSaveFilePicker (SecurityError), continuamos con el fallback Blob
+    }
+  }
+
+  // 2. Fallback estándar mediante descarga Blob (<a download>)
+  try {
+    const blob = new Blob([cachedStandaloneHtml], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    window.setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 5000);
+    dom.htmlExportStatus.textContent =
+      'Descarga lanzada. Si tu visor o navegador la bloquea, utiliza "Copiar código HTML".';
+    showToast('Descarga iniciada · Si se bloquea, usa "Copiar código HTML"');
+  } catch {
+    dom.htmlExportStatus.textContent =
+      'Este entorno bloquea descargas directas. Pulsa "Copiar código HTML" para copiar todo el código.';
+    showToast('Usa "Copiar código HTML" en este visor', { variant: 'error' });
+  }
+}
+
+async function copyGeneratedHtmlToClipboard() {
+  const code = cachedStandaloneHtml || dom.htmlExportCode.value;
+  if (!code) return;
+
+  let copied = false;
+
+  // 1. Clipboard API moderna
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(code);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
+
+  // 2. Fallback fiable dentro de iframes/visores mediante textarea.select() + execCommand('copy')
+  if (!copied) {
+    try {
+      dom.htmlExportCode.focus();
+      dom.htmlExportCode.select();
+      dom.htmlExportCode.setSelectionRange(0, code.length);
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    }
+  }
+
+  if (copied) {
+    dom.btnCopyHtmlCodeLabel.textContent = '✓ ¡Código HTML copiado!';
+    dom.htmlExportStatus.textContent =
+      'Código HTML copiado al portapapeles. Pégalo en un archivo teamflow.html y ábrelo en tu navegador.';
+    showToast('Código HTML copiado al portapapeles');
+    window.clearTimeout(copyResetTimer);
+    copyResetTimer = window.setTimeout(() => {
+      dom.btnCopyHtmlCodeLabel.textContent = 'Copiar código HTML';
+    }, 2600);
+  } else {
+    selectAllGeneratedHtml();
+    showToast('Código seleccionado: pulsa Ctrl+C para copiarlo', { variant: 'error' });
+  }
+}
+
+function selectAllGeneratedHtml() {
+  const len = dom.htmlExportCode.value.length;
+  dom.htmlExportCode.focus();
+  dom.htmlExportCode.select();
+  dom.htmlExportCode.setSelectionRange(0, len);
+  dom.htmlExportStatus.textContent =
+    'Todo el código HTML está seleccionado. Pulsa Ctrl+C (o Cmd+C en Mac) para copiarlo.';
+}
+
+async function handleImportJsonFile(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const result = await storage.importSnapshot(parsed);
+    state.items = result.items;
+    state.profiles = result.profiles;
+    state.entities = result.entities || (await storage.getEntities());
+    state.notes = result.notes || (await storage.getNotes());
+    state.settings = result.settings;
+    applySettingsToUi();
+    syncAssigneeSelects();
+    syncEntityFilterSelect();
+    renderAll();
+    showToast(`Importados ${result.items.length} registros correctamente`);
+  } catch (error) {
+    showToast(error.message || 'Archivo JSON inválido.', { variant: 'error' });
+  } finally {
+    dom.importFileInput.value = '';
+  }
+}
+
+/* ==========================================================================
+   Selector buscable de Entidad dentro del Modal de Tareas (y Modal Entidad)
+   ========================================================================== */
+
+function setItemModalEntity(entityCode, fallbackName = '') {
+  const cleanCode = String(entityCode || '').trim();
+  if (!cleanCode) {
+    dom.itemEntityCode.value = '';
+    dom.itemEntitySearch.value = '';
+    dom.itemEntityHint.textContent = 'Sin entidad vinculada (tarea general del servicio).';
+    dom.btnClearItemEntity.hidden = true;
+    return;
+  }
+  const ent = getEntityByCode(cleanCode);
+  const code = ent?.code || cleanCode;
+  const name = ent?.name || fallbackName || cleanCode;
+  const catLabel = ent ? getEntityCategoryLabel(ent.category) : 'Entidad';
+  dom.itemEntityCode.value = code;
+  dom.itemEntitySearch.value = `${code} · ${name}`;
+  dom.itemEntityHint.textContent = `Vinculada a ${code} · ${name} (${catLabel}).`;
+  dom.btnClearItemEntity.hidden = false;
+}
+
+function closeItemEntityDropdown() {
+  if (!dom.itemEntityDropdown) return;
+  dom.itemEntityDropdown.hidden = true;
+  dom.itemEntitySearch?.setAttribute('aria-expanded', 'false');
+}
+
+function renderItemEntityDropdown(queryText = '') {
+  const q = normalizeSearchText(queryText);
+  const currentCode = dom.itemEntityCode.value.trim();
+
+  // Si el usuario tiene el texto exacto ya seleccionado ("10037 · CACERES"), mostrar las primeras entidades + activa
+  const currentEnt = currentCode ? getEntityByCode(currentCode) : null;
+  const isExactSelectedText =
+    currentEnt && normalizeSearchText(`${currentEnt.code} · ${currentEnt.name}`) === q;
+
+  const matches = (isExactSelectedText || !q
+    ? state.entities
+    : state.entities.filter((e) =>
+        normalizeSearchText(`${e.code} ${e.name} ${getEntityCategoryLabel(e.category)}`).includes(q)
+      )
+  ).slice(0, 45);
+
+  const noneOption = `
+    <button type="button" class="entity-combobox__option ${!currentCode ? 'is-selected' : ''}" data-pick-entity="" role="option">
+      <span class="entity-combobox__option-main">
+        <span class="entity-combobox__option-name" style="color:var(--text-muted);font-weight:500">— Sin entidad vinculada (tarea general)</span>
+      </span>
+    </button>
+  `;
+
+  if (matches.length === 0) {
+    dom.itemEntityDropdown.innerHTML =
+      noneOption + '<div class="entity-combobox__empty">No hay coincidencias en el catálogo de entidades.</div>';
+  } else {
+    dom.itemEntityDropdown.innerHTML =
+      noneOption +
+      matches
+        .map((e) => {
+          const selected = e.code === currentCode;
+          return `
+            <button type="button" class="entity-combobox__option ${selected ? 'is-selected' : ''}" data-pick-entity="${escapeHtml(e.code)}" role="option">
+              <span class="entity-combobox__option-main">
+                <span class="code-chip">${escapeHtml(e.code)}</span>
+                <span class="entity-combobox__option-name">${escapeHtml(e.name)}</span>
+              </span>
+              <span class="entity-cat-badge entity-cat-badge--${escapeHtml(e.category)}">${escapeHtml(getEntityCategoryLabel(e.category))}</span>
+            </button>
+          `;
+        })
+        .join('');
+  }
+
+  dom.itemEntityDropdown.hidden = false;
+  dom.itemEntitySearch.setAttribute('aria-expanded', 'true');
+}
+
+function openEntityModal(entityId = null) {
+  dom.entityFormError.hidden = true;
+  dom.entityForm.reset();
+
+  if (entityId) {
+    const ent = state.entities.find((e) => e.id === entityId);
+    if (!ent) return;
+    state.editingEntityId = ent.id;
+    dom.entityEditId.value = ent.id;
+    dom.entityCodeInput.value = ent.code;
+    dom.entityCategoryInput.value = ent.category || 'ayuntamiento';
+    dom.entityNameInput.value = ent.name;
+    dom.entityNotesInput.value = ent.notes || '';
+    dom.entityActiveInput.checked = ent.active !== false;
+    dom.entityModalTitle.textContent = `Editar entidad ${ent.code}`;
+    dom.entityModalSubtitle.textContent = 'Los cambios en el código o nombre se sincronizan en las tareas vinculadas.';
+    dom.btnSubmitEntity.textContent = 'Guardar cambios';
+    dom.btnDeleteEntity.hidden = false;
+  } else {
+    state.editingEntityId = null;
+    dom.entityEditId.value = '';
+    dom.entityCategoryInput.value = 'ayuntamiento';
+    dom.entityActiveInput.checked = true;
+    dom.entityModalTitle.textContent = 'Nueva entidad';
+    dom.entityModalSubtitle.textContent = 'Ayuntamiento o administración con gestión tributaria delegada.';
+    dom.btnSubmitEntity.textContent = 'Guardar entidad';
+    dom.btnDeleteEntity.hidden = true;
+  }
+
+  dom.entityModalBackdrop.hidden = false;
+  dom.entityCodeInput.focus();
+}
+
+function closeEntityModal() {
+  dom.entityModalBackdrop.hidden = true;
+  state.editingEntityId = null;
+}
+
+async function handleSaveEntityForm(event) {
+  event.preventDefault();
+  dom.entityFormError.hidden = true;
+
+  const code = dom.entityCodeInput.value.trim();
+  const name = dom.entityNameInput.value.trim();
+  if (!code || !name) {
+    dom.entityFormError.textContent = 'Introduce el código y el nombre de la entidad.';
+    dom.entityFormError.hidden = false;
+    return;
+  }
+
+  try {
+    const saved = await storage.saveEntity({
+      id: state.editingEntityId || undefined,
+      code,
+      name,
+      category: dom.entityCategoryInput.value,
+      active: dom.entityActiveInput.checked,
+      notes: dom.entityNotesInput.value.trim(),
+    });
+    const [entities, items] = await Promise.all([storage.getEntities(), storage.getAll()]);
+    state.entities = entities;
+    state.items = items;
+    syncEntityFilterSelect();
+    closeEntityModal();
+    renderAll();
+    showToast(`Entidad ${saved.code} · ${saved.name} guardada`);
+  } catch (error) {
+    dom.entityFormError.textContent = error.message || 'No se pudo guardar la entidad.';
+    dom.entityFormError.hidden = false;
+  }
+}
+
+/* ==========================================================================
+   Modales (Registro, Subtarea, Perfil, Ficha Detallada, Confirmación)
+   ========================================================================== */
+
+function resetModalSubtaskComposer() {
+  dom.modalSubtaskInput.value = '';
+  dom.modalSubtaskComment.value = '';
+  dom.modalSubtaskStatus.value = 'pendiente';
+  dom.modalSubtaskDueDate.value = '';
+}
+
+function renderModalSubtasks() {
+  const total = state.draftSubtasks.length;
+  const done = state.draftSubtasks.filter((s) => s.status === 'resuelto' || s.done).length;
+  dom.modalSubtaskCount.textContent =
+    total === 0 ? '0 subtareas' : `${done}/${total} completadas`;
+
+  if (total === 0) {
+    dom.modalSubtasksList.innerHTML =
+      '<li class="subtask-empty">Sin subtareas derivadas todavía.</li>';
+    return;
+  }
+
+  dom.modalSubtasksList.innerHTML = state.draftSubtasks
+    .map((sub, idx) => {
+      const status = sub.status || (sub.done ? 'resuelto' : 'pendiente');
+      const isDone = status === 'resuelto';
+      const overdue = isSubtaskOverdue({ ...sub, status });
+      return `
+        <li class="subtask-item ${isDone ? 'is-done' : ''}">
+          <div class="subtask-item__main">
+            <input type="checkbox" class="subtask-item__checkbox" data-draft-toggle="${idx}" ${isDone ? 'checked' : ''} aria-label="Completar subtarea" />
+            <div class="subtask-item__content">
+              <div class="subtask-item__title-row">
+                <span class="subtask-item__text" data-draft-edit="${idx}" title="Pulsa para editar subtarea">${escapeHtml(sub.title)}</span>
+                ${
+                  sub.dueDate
+                    ? `<span class="due-date ${overdue ? 'due-date--overdue' : ''}" title="${overdue ? 'Subtarea vencida' : 'Fecha límite ISO'}">${escapeHtml(sub.dueDate)}</span>`
+                    : ''
+                }
+              </div>
+              ${sub.comment ? `<p class="subtask-item__comment">${escapeHtml(sub.comment)}</p>` : ''}
+            </div>
+          </div>
+          <div class="subtask-item__controls">
+            <select class="status-select subtask-status-select" data-draft-status="${idx}" aria-label="Estado de la subtarea">
+              ${buildStatusOptionsHtml(status)}
+            </select>
+            <button type="button" class="icon-btn icon-btn--subtle" data-draft-edit="${idx}" aria-label="Editar subtarea" title="Editar subtarea">
+              ✎
+            </button>
+            <button type="button" class="icon-btn icon-btn--subtle icon-btn--danger" data-draft-remove="${idx}" aria-label="Quitar subtarea" title="Quitar subtarea">
+              ✕
+            </button>
+          </div>
+        </li>
+      `;
+    })
+    .join('');
+}
+
+function renderModalAttachments() {
+  if (!dom.modalAttachmentsList || !dom.modalAttachmentCount) return;
+  const list = state.draftAttachments;
+  const total = list.length;
+  dom.modalAttachmentCount.textContent =
+    total === 1 ? '1 archivo' : `${total} archivos`;
+
+  if (total === 0) {
+    dom.modalAttachmentsList.innerHTML =
+      '<li class="subtask-empty">Sin documentación adjunta todavía.</li>';
+    return;
+  }
+
+  dom.modalAttachmentsList.innerHTML = list
+    .map((att, idx) => {
+      const ext = (att.extension || 'file').toUpperCase().slice(0, 5);
+      const variant = getFileBadgeVariant(att.extension);
+      const dateStr = String(att.uploadedAt || '').slice(0, 10);
+      const pendingTag = att._pendingFile ? ' · pendiente de guardar' : '';
+      return `
+        <li class="attachment-item">
+          <span class="file-ext-badge file-ext-badge--${escapeHtml(variant)}">${escapeHtml(ext)}</span>
+          <div class="attachment-item__info">
+            <button type="button" class="attachment-item__name" data-att-preview="${idx}" title="Abrir vista previa de ${escapeHtml(att.name)}">
+              ${escapeHtml(att.name)}
+            </button>
+            <span class="attachment-item__meta">${escapeHtml(formatFileSize(att.size))}${dateStr ? ` · ${escapeHtml(dateStr)}` : ''}${pendingTag}</span>
+          </div>
+          <div class="attachment-item__actions">
+            <button type="button" class="btn btn--ghost btn--xs" data-att-preview="${idx}" title="Vista previa">
+              Ver
+            </button>
+            <button type="button" class="icon-btn icon-btn--subtle" data-att-download="${idx}" aria-label="Descargar ${escapeHtml(att.name)}" title="Descargar">
+              ↓
+            </button>
+            <button type="button" class="icon-btn icon-btn--subtle icon-btn--danger" data-att-remove="${idx}" aria-label="Quitar ${escapeHtml(att.name)}" title="Quitar archivo">
+              ✕
+            </button>
+          </div>
+        </li>
+      `;
+    })
+    .join('');
+}
+
+function queueDraftAttachments(fileList) {
+  const files = Array.from(fileList || []);
+  if (files.length === 0) return;
+
+  let added = 0;
+  const rejected = [];
+
+  for (const file of files) {
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      rejected.push(file.name);
+      continue;
+    }
+    const dotIdx = file.name.lastIndexOf('.');
+    const ext =
+      dotIdx > 0 && dotIdx < file.name.length - 1
+        ? file.name.slice(dotIdx + 1).toLowerCase().slice(0, 12)
+        : '';
+    const key = `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    state.draftAttachments.push({
+      id: key,
+      name: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      size: file.size || 0,
+      extension: ext,
+      uploadedAt: new Date().toISOString(),
+      storageProvider: 'indexeddb',
+      storageKey: key,
+      _pendingFile: file,
+    });
+    added += 1;
+  }
+
+  renderModalAttachments();
+
+  if (rejected.length > 0) {
+    showToast(`Superan el límite de 20 MB: ${rejected.join(', ')}`, { variant: 'error' });
+  }
+  if (added > 0) {
+    showToast(
+      added === 1
+        ? '1 archivo adjuntado (guarda el registro para confirmarlo)'
+        : `${added} archivos adjuntados (guarda el registro para confirmarlos)`
+    );
+  }
+}
+
+async function resolveAttachmentBlob(att) {
+  if (!att) return null;
+  if (att._pendingFile) return att._pendingFile;
+  return storage.getAttachmentBlob(att.storageKey);
+}
+
+async function downloadAttachment(att) {
+  if (!att) return;
+  const blob = await resolveAttachmentBlob(att);
+  if (!blob) {
+    showToast(
+      `El archivo "${att.name}" no está guardado en este navegador (en Fase 2 se descargará desde la base de datos/nube).`,
+      { variant: 'error' }
+    );
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = att.name || 'documento';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function closeDocPreviewModal() {
+  if (state.previewDocUrl) {
+    URL.revokeObjectURL(state.previewDocUrl);
+    state.previewDocUrl = null;
+  }
+  state.previewDocMeta = null;
+  if (dom.docPreviewBody) dom.docPreviewBody.innerHTML = '';
+  if (dom.docPreviewBackdrop) dom.docPreviewBackdrop.hidden = true;
+}
+
+async function openDocPreviewModal(att) {
+  if (!att || !dom.docPreviewBackdrop) return;
+  closeDocPreviewModal();
+
+  state.previewDocMeta = att;
+  dom.docPreviewTitle.textContent = att.name;
+  const dateStr = String(att.uploadedAt || '').slice(0, 10);
+  const extUpper = (att.extension || 'ARCHIVO').toUpperCase();
+  dom.docPreviewMeta.textContent = `${extUpper} · ${formatFileSize(att.size)}${dateStr ? ` · Subido el ${dateStr}` : ''}`;
+
+  const blob = await resolveAttachmentBlob(att);
+  if (!blob) {
+    dom.docPreviewBody.innerHTML = `
+      <div class="doc-preview-fallback">
+        <span class="file-ext-badge file-ext-badge--${escapeHtml(getFileBadgeVariant(att.extension))}" style="height:34px;padding:0 12px;font-size:12px">${escapeHtml(extUpper)}</span>
+        <strong style="font-size:15px">${escapeHtml(att.name)}</strong>
+        <p style="margin:0;color:var(--text-secondary);font-size:13px">
+          Los metadatos de este documento están registrados, pero su contenido binario no está en el almacenamiento local de este navegador. En Fase 2 se servirá directamente desde SharePoint / Cloud Storage.
+        </p>
+      </div>
+    `;
+    dom.docPreviewBackdrop.hidden = false;
+    return;
+  }
+
+  const ext = String(att.extension || '').toLowerCase();
+  const mime = String(att.mimeType || blob.type || '').toLowerCase();
+  const isPdf = ext === 'pdf' || mime.includes('pdf');
+  const isText =
+    ['txt', 'csv', 'log', 'json', 'md', 'xml'].includes(ext) || mime.startsWith('text/');
+  const isImage =
+    ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext) || mime.startsWith('image/');
+
+  if (isText) {
+    const rawText = await blob.text();
+    const maxChars = 300000;
+    const displayText =
+      rawText.length > maxChars
+        ? `${rawText.slice(0, maxChars)}\n\n... [Vista previa truncada; descarga el archivo para ver el contenido completo]`
+        : rawText;
+    dom.docPreviewBody.innerHTML = `<pre class="doc-preview-text">${escapeHtml(displayText)}</pre>`;
+  } else if (isPdf) {
+    const pdfBlob =
+      blob.type === 'application/pdf'
+        ? blob
+        : new Blob([blob], { type: 'application/pdf' });
+    const url = URL.createObjectURL(pdfBlob);
+    state.previewDocUrl = url;
+    dom.docPreviewBody.innerHTML = `<iframe class="doc-preview-iframe" src="${url}" title="${escapeHtml(att.name)}"></iframe>`;
+  } else if (isImage) {
+    const url = URL.createObjectURL(blob);
+    state.previewDocUrl = url;
+    dom.docPreviewBody.innerHTML = `<img class="doc-preview-image" src="${url}" alt="${escapeHtml(att.name)}" />`;
+  } else {
+    const variant = getFileBadgeVariant(ext);
+    dom.docPreviewBody.innerHTML = `
+      <div class="doc-preview-fallback">
+        <span class="file-ext-badge file-ext-badge--${escapeHtml(variant)}" style="height:36px;padding:0 14px;font-size:13px">${escapeHtml(extUpper)}</span>
+        <strong style="font-size:15px;word-break:break-word">${escapeHtml(att.name)}</strong>
+        <p style="margin:0;color:var(--text-secondary);font-size:13px">
+          Los archivos ${escapeHtml(extUpper)} no tienen visor nativo en el navegador offline. Puedes descargarlo para abrirlo directamente con Excel, Word o tu aplicación habitual.
+        </p>
+        <button type="button" class="btn btn--primary" data-preview-download="1">
+          ↓ Descargar archivo (${escapeHtml(formatFileSize(att.size))})
+        </button>
+      </div>
+    `;
+  }
+
+  dom.docPreviewBackdrop.hidden = false;
+}
+
+function openCreateModal({
+  defaultStatus = 'pendiente',
+  defaultType = null,
+  defaultAssignee = null,
+  defaultEntityCode = null,
+  defaultTitle = '',
+  defaultDescription = '',
+} = {}) {
+  state.editingId = null;
+  state.draftSubtasks = [];
+  state.draftAttachments = [];
+  state.removedAttachmentKeys = [];
+  dom.itemTitleError.hidden = true;
+  dom.itemAssigneeError.hidden = true;
+  dom.itemForm.reset();
+  dom.itemId.value = '';
+  if (dom.itemAttachmentInput) dom.itemAttachmentInput.value = '';
+  if (defaultTitle) dom.itemTitle.value = defaultTitle;
+  if (defaultDescription) dom.itemDescription.value = defaultDescription;
+
+  const resolvedType =
+    defaultType || (state.section === 'incidencias' ? 'incidencia' : 'tarea');
+  dom.typeTarea.checked = resolvedType === 'tarea';
+  dom.typeIncidencia.checked = resolvedType === 'incidencia';
+  dom.itemPriority.value = resolvedType === 'incidencia' ? 'alta' : 'media';
+  dom.itemStatus.value = defaultStatus;
+  dom.itemDueDate.value = getDefaultDueDateIso(7);
+  dom.inlineMemberBox.hidden = true;
+  dom.inlineMemberInput.value = '';
+  closeItemEntityDropdown();
+  setItemModalEntity(defaultEntityCode || '');
+  resetModalSubtaskComposer();
+  renderModalSubtasks();
+  renderModalAttachments();
+
+  const fallbackMember = state.profiles[0]?.name ?? null;
+  syncAssigneeSelects(defaultAssignee ?? fallbackMember);
+
+  dom.itemModalTitle.textContent = resolvedType === 'incidencia' ? 'Nueva incidencia' : 'Nuevo registro';
+  dom.itemModalSubtitle.textContent = 'Crea una tarea o incidencia, vincúlala a una entidad, añade subtareas y adjunta documentación.';
+  dom.btnSubmitItem.textContent = 'Crear registro';
+  dom.btnDeleteFromModal.hidden = true;
+
+  dom.itemModalBackdrop.hidden = false;
+  dom.itemTitle.focus();
+}
+
+function openEditModal(itemId) {
+  const item = state.items.find((i) => i.id === itemId);
+  if (!item) return;
+
+  state.editingId = item.id;
+  state.draftSubtasks = getSubtaskSummary(item).list.map((s) => ({
+    ...s,
+    status: s.status || (s.done ? 'resuelto' : 'pendiente'),
+    comment: s.comment || '',
+    dueDate: s.dueDate || '',
+  }));
+  state.draftAttachments = getAttachmentsList(item).map((a) => ({ ...a }));
+  state.removedAttachmentKeys = [];
+  dom.itemTitleError.hidden = true;
+  dom.itemAssigneeError.hidden = true;
+  dom.itemId.value = item.id;
+  if (dom.itemAttachmentInput) dom.itemAttachmentInput.value = '';
+  dom.typeTarea.checked = item.type === 'tarea';
+  dom.typeIncidencia.checked = item.type === 'incidencia';
+  dom.itemTitle.value = item.title;
+  dom.itemDescription.value = item.description || '';
+  dom.itemPriority.value = item.priority;
+  dom.itemStatus.value = item.status;
+  dom.itemDueDate.value = item.dueDate || '';
+  dom.inlineMemberBox.hidden = true;
+  dom.inlineMemberInput.value = '';
+  closeItemEntityDropdown();
+  setItemModalEntity(item.entityCode || '', item.entityName || '');
+  resetModalSubtaskComposer();
+  renderModalSubtasks();
+  renderModalAttachments();
+
+  syncAssigneeSelects(item.assignee);
+
+  dom.itemModalTitle.textContent = `Editar ${item.code}`;
+  dom.itemModalSubtitle.textContent = `Creado el ${String(item.createdAt || '').slice(0, 10)}`;
+  dom.btnSubmitItem.textContent = 'Guardar cambios';
+  dom.btnDeleteFromModal.hidden = false;
+
+  dom.itemModalBackdrop.hidden = false;
+  dom.itemTitle.focus();
+}
+
+function closeItemModal() {
+  closeItemEntityDropdown();
+  dom.itemModalBackdrop.hidden = true;
+  state.editingId = null;
+  state.draftSubtasks = [];
+  state.draftAttachments = [];
+  state.removedAttachmentKeys = [];
+  if (dom.itemAttachmentInput) dom.itemAttachmentInput.value = '';
+}
+
+function openSubtaskModal({ mode, itemId = null, subtaskId = null, draftIndex = null }) {
+  let sub = null;
+  let parentCode = '';
+
+  if (mode === 'draft') {
+    sub = state.draftSubtasks[draftIndex];
+    parentCode = state.editingId
+      ? state.items.find((i) => i.id === state.editingId)?.code || 'Registro actual'
+      : 'Nuevo registro';
+  } else {
+    const parent = state.items.find((i) => i.id === itemId);
+    if (!parent) return;
+    parentCode = parent.code;
+    sub = getSubtaskSummary(parent).list.find((s) => s.id === subtaskId);
+  }
+
+  if (!sub) return;
+
+  state.editingSubtask = { mode, itemId, subtaskId, draftIndex };
+  dom.subtaskModalTitle.textContent = 'Editar subtarea';
+  dom.subtaskModalSubtitle.textContent = `Derivada de ${parentCode}`;
+  dom.subtaskEditTitle.value = sub.title || '';
+  dom.subtaskEditComment.value = sub.comment || '';
+  dom.subtaskEditStatus.value = sub.status || (sub.done ? 'resuelto' : 'pendiente');
+  dom.subtaskEditDueDate.value = sub.dueDate || '';
+
+  dom.subtaskModalBackdrop.hidden = false;
+  dom.subtaskEditTitle.focus();
+}
+
+function closeSubtaskModal() {
+  dom.subtaskModalBackdrop.hidden = true;
+  state.editingSubtask = null;
+}
+
+function suggestReportsTo(level, section) {
+  if (level === 'jefe_servicio') return 'Dirección General';
+  if (level === 'jefe_seccion') return 'Jefe de Servicio';
+  if (level === 'jefe_negociado') {
+    return section && section !== 'Dirección del Servicio' && section !== 'Apoyo transversal'
+      ? `Jefe de Sección de ${section}`
+      : 'Jefatura de Sección';
+  }
+  return 'Jefatura de Sección / Negociados asignados';
+}
+
+function syncProfileNegociadoOptions(sectionUnit, selectedUnit = null) {
+  const options = ORG_STRUCTURE[sectionUnit] || ['Apoyo itinerante de Sección'];
+  dom.profileNegociadoUnit.innerHTML = '';
+  for (const unit of options) {
+    const opt = document.createElement('option');
+    opt.value = unit;
+    opt.textContent = unit;
+    dom.profileNegociadoUnit.appendChild(opt);
+  }
+  if (selectedUnit && options.includes(selectedUnit)) {
+    dom.profileNegociadoUnit.value = selectedUnit;
+  } else if (selectedUnit) {
+    const customOpt = document.createElement('option');
+    customOpt.value = selectedUnit;
+    customOpt.textContent = selectedUnit;
+    dom.profileNegociadoUnit.appendChild(customOpt);
+    dom.profileNegociadoUnit.value = selectedUnit;
+  }
+}
+
+function openProfileModal(profileId = null, defaultKind = 'equipo') {
+  const profile = profileId ? state.profiles.find((p) => p.id === profileId) : null;
+  state.editingProfileId = profile ? profile.id : null;
+
+  dom.profileForm.reset();
+  dom.profileId.value = profile ? profile.id : '';
+  dom.profileName.value = profile ? profile.name : '';
+  dom.profileEmployeeCode.value = profile?.employeeCode || '';
+  dom.profileRole.value = profile ? profile.role : '';
+  dom.profileKind.value = profile ? profile.kind : defaultKind;
+  dom.profileSpecialty.value = profile ? profile.specialty : '';
+  dom.profileEmail.value = profile ? profile.email : '';
+  dom.profilePhone.value = profile?.phone || '';
+  dom.profileExtension.value = profile?.extension || '';
+
+  const level = profile?.positionLevel || (defaultKind === 'colaborador' ? 'administrativo' : 'administrativo');
+  const section =
+    profile?.sectionUnit ||
+    (level === 'jefe_servicio'
+      ? 'Dirección del Servicio'
+      : defaultKind === 'colaborador'
+        ? 'Apoyo transversal'
+        : 'Gestión Tributaria');
+  const mode = profile?.assignmentMode || (level === 'administrativo' ? 'itinerante' : 'titular');
+
+  dom.profilePositionLevel.value = level;
+  dom.profileSectionUnit.value = section;
+  syncProfileNegociadoOptions(section, profile?.negociadoUnit || null);
+  dom.profileAssignmentMode.value = mode;
+  dom.profileReportsTo.value = profile?.reportsTo || suggestReportsTo(level, section);
+
+  const collabList = Array.isArray(profile?.collaboratingSections) ? profile.collaboratingSections : [];
+  dom.profileCollabSections.querySelectorAll('input[name="collabSection"]').forEach((cb) => {
+    cb.checked = collabList.includes(cb.value);
+  });
+
+  dom.profileModalTitle.textContent = profile ? `Editar ficha · ${profile.name}` : 'Nuevo perfil';
+  dom.btnDeleteProfile.hidden = !profile;
+  dom.profileModalBackdrop.hidden = false;
+  dom.profileName.focus();
+}
+
+function closeProfileModal() {
+  dom.profileModalBackdrop.hidden = true;
+  state.editingProfileId = null;
+}
+
+function renderMemberDetailModalContent(memberName) {
+  const profile =
+    getCombinedProfiles().find((p) => p.name.toLowerCase() === memberName.toLowerCase()) || {
+      id: '',
+      employeeCode: '',
+      name: memberName,
+      role: 'Personal Administrativo',
+      kind: 'equipo',
+      email: '',
+      phone: '',
+      extension: '',
+      specialty: '',
+      positionLevel: 'administrativo',
+      sectionUnit: 'Apoyo transversal',
+      negociadoUnit: 'Itinerante entre varias secciones',
+      assignmentMode: 'itinerante',
+      collaboratingSections: [],
+      reportsTo: 'Jefatura de Sección',
+    };
+
+  const stats = getMemberStats(profile.name);
+  const colors = getAvatarColors(profile.name);
+  const levelKey = profile.positionLevel || 'administrativo';
+  const levelLabel = getOrgLevelLabel(levelKey);
+  const modeKey = profile.assignmentMode || 'titular';
+  const modeLabel = getAssignmentModeLabel(modeKey);
+
+  dom.memberDetailAvatar.textContent = getInitials(profile.name);
+  dom.memberDetailAvatar.style.background = colors.bg;
+  dom.memberDetailAvatar.style.color = colors.fg;
+  dom.memberDetailName.textContent = profile.name;
+  if (dom.memberDetailEmployeeCode) {
+    const code = String(profile.employeeCode || '').trim();
+    dom.memberDetailEmployeeCode.textContent = code;
+    dom.memberDetailEmployeeCode.hidden = !code;
+  }
+  dom.memberDetailLevelBadge.textContent = levelLabel;
+  dom.memberDetailLevelBadge.className = `org-level-badge org-level-badge--${levelKey}`;
+  dom.memberDetailKind.textContent = modeLabel;
+  dom.memberDetailKind.className = `org-mode-pill org-mode-pill--${modeKey}`;
+  dom.memberDetailMeta.textContent = [profile.role, profile.specialty]
+    .filter(Boolean)
+    .join(' · ');
+
+  const emailChip = profile.email
+    ? `<a class="contact-chip" href="mailto:${escapeHtml(profile.email)}" title="Enviar correo">
+         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>
+         <span>${escapeHtml(profile.email)}</span>
+       </a>`
+    : `<span class="contact-chip"><span class="contact-chip__label">Correo:</span> <span>—</span></span>`;
+
+  const phoneClean = String(profile.phone || '').replace(/[^\d+]/g, '');
+  const phoneChip = profile.phone
+    ? `<a class="contact-chip contact-chip--mono" href="tel:${escapeHtml(phoneClean)}" title="Llamar al teléfono">
+         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+         <span>${escapeHtml(profile.phone)}</span>
+       </a>`
+    : `<span class="contact-chip contact-chip--mono"><span class="contact-chip__label">Tel:</span> <span>—</span></span>`;
+
+  const extChip = `<span class="contact-chip contact-chip--mono" title="Extensión interna">
+      <span class="contact-chip__label">Ext.</span>
+      <span>${escapeHtml(profile.extension || '—')}</span>
+    </span>`;
+
+  dom.memberDetailContact.innerHTML = `${emailChip}${phoneChip}${extChip}`;
+
+  dom.memberDetailKpis.innerHTML = `
+    <div class="member-detail-kpi-box">
+      <div class="mini-stat__label">Asignadas</div>
+      <div class="mini-stat__val">${stats.total}</div>
+    </div>
+    <div class="member-detail-kpi-box">
+      <div class="mini-stat__label">Activas</div>
+      <div class="mini-stat__val">${stats.active}</div>
+    </div>
+    <div class="member-detail-kpi-box">
+      <div class="mini-stat__label">Críticas abiertas</div>
+      <div class="mini-stat__val ${stats.criticalOpen > 0 ? 'mini-stat__val--danger' : ''}">${stats.criticalOpen}</div>
+    </div>
+    <div class="member-detail-kpi-box">
+      <div class="mini-stat__label">Subtareas</div>
+      <div class="mini-stat__val">${stats.subtasksDone}/${stats.subtasksTotal}</div>
+    </div>
+    <div class="member-detail-kpi-box">
+      <div class="mini-stat__label">Completado</div>
+      <div class="mini-stat__val mini-stat__val--emerald">${stats.pct}%</div>
+    </div>
+  `;
+
+  const visibleItems = stats.memberItems.filter((item) => {
+    if (state.memberDetailTaskFilter === 'open') return item.status !== 'resuelto';
+    if (state.memberDetailTaskFilter === 'resuelto') return item.status === 'resuelto';
+    return true;
+  });
+
+  if (state.memberDetailView === 'kanban') {
+    const statuses = Object.keys(STATUS_CONFIG);
+    dom.memberDetailList.innerHTML = `
+      <div class="member-kanban-board">
+        ${statuses
+          .map((statusKey) => {
+            const colItems = visibleItems.filter((item) => item.status === statusKey);
+            const cardsHtml =
+              colItems.length === 0
+                ? '<div class="column-empty" style="padding:18px 8px">Sin tareas</div>'
+                : colItems
+                    .map((item) => {
+                      const overdue = isOverdue(item);
+                      return `
+                        <article class="member-kanban-card" draggable="true" data-id="${escapeHtml(item.id)}">
+                          <div class="sheet-task-row__tags">
+                            <span class="code-chip">${escapeHtml(item.code)}</span>
+                            <span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(TYPE_CONFIG[item.type].label)}</span>
+                            <span class="prio-badge prio-badge--${escapeHtml(item.priority)}">${escapeHtml(PRIORITY_CONFIG[item.priority].label)}</span>
+                            ${buildAttachmentPillHtml(item)}
+                          </div>
+                          <h4 class="member-kanban-card__title" data-action="edit" data-id="${escapeHtml(item.id)}" title="Abrir tarea y ver subtareas">
+                            ${escapeHtml(item.title)}
+                          </h4>
+                          ${buildEntityChipHtml(item, { extraClass: 'entity-chip--card' })}
+                          ${
+                            item.dueDate
+                              ? `<span class="due-date ${overdue ? 'due-date--overdue' : ''}" style="align-self:flex-start">${escapeHtml(item.dueDate)}</span>`
+                              : ''
+                          }
+                          <div class="member-kanban-card__footer">
+                            <select class="status-select" data-action="status" data-id="${escapeHtml(item.id)}" aria-label="Estado de ${escapeHtml(item.code)}">
+                              ${buildStatusOptionsHtml(item.status)}
+                            </select>
+                            <button type="button" class="icon-btn icon-btn--subtle" data-action="edit" data-id="${escapeHtml(item.id)}" title="Abrir tarea y subtareas">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 20h9"></path>
+                                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                              </svg>
+                            </button>
+                          </div>
+                        </article>
+                      `;
+                    })
+                    .join('');
+
+            return `
+              <section class="member-kanban-col" data-member-kanban-status="${statusKey}">
+                <header class="member-kanban-col__head">
+                  <span class="member-kanban-col__title">
+                    <span class="status-dot status-dot--${statusKey}"></span>
+                    <span>${escapeHtml(STATUS_CONFIG[statusKey].label)}</span>
+                  </span>
+                  <span class="code-chip">${colItems.length}</span>
+                </header>
+                <div class="member-kanban-col__body">${cardsHtml}</div>
+              </section>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  } else if (visibleItems.length === 0) {
+    dom.memberDetailList.innerHTML =
+      '<div class="column-empty">No hay registros en este filtro para este miembro.</div>';
+  } else {
+    dom.memberDetailList.innerHTML = visibleItems
+      .map((item) => {
+        const overdue = isOverdue(item);
+        return `
+          <article class="detail-task-card">
+            <header class="detail-task-card__header">
+              <div class="detail-task-card__info">
+                <div class="sheet-task-row__tags">
+                  <span class="code-chip">${escapeHtml(item.code)}</span>
+                  <span class="badge badge--${escapeHtml(item.type)}">${escapeHtml(TYPE_CONFIG[item.type].label)}</span>
+                  <span class="prio-badge prio-badge--${escapeHtml(item.priority)}">${escapeHtml(PRIORITY_CONFIG[item.priority].label)}</span>
+                  ${buildEntityChipHtml(item)}
+                  ${buildAttachmentPillHtml(item)}
+                  ${
+                    item.dueDate
+                      ? `<span class="due-date ${overdue ? 'due-date--overdue' : ''}">${escapeHtml(item.dueDate)}</span>`
+                      : ''
+                  }
+                </div>
+                <h3 class="detail-task-card__title" data-action="edit" data-id="${escapeHtml(item.id)}" title="Pulsa para abrir la tarea y gestionar sus subtareas">
+                  ${escapeHtml(item.title)}
+                </h3>
+                ${item.description ? `<p class="detail-task-card__desc">${escapeHtml(item.description)}</p>` : ''}
+                <div>
+                  <button type="button" class="detail-task-card__link" data-action="edit" data-id="${escapeHtml(item.id)}">
+                    Abrir tarea y subtareas →
+                  </button>
+                </div>
+              </div>
+              <div class="detail-task-card__controls">
+                <select class="status-select" data-action="status" data-id="${escapeHtml(item.id)}" aria-label="Estado de ${escapeHtml(item.code)}">
+                  ${buildStatusOptionsHtml(item.status)}
+                </select>
+                <button type="button" class="icon-btn" data-action="edit" data-id="${escapeHtml(item.id)}" title="Abrir tarea">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 20h9"></path>
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                  </svg>
+                </button>
+              </div>
+            </header>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  dom.btnEditMemberFromDetail.dataset.profileId = profile.id;
+}
+
+function updateMemberDetailViewButtons() {
+  const isList = state.memberDetailView !== 'kanban';
+  if (dom.btnMemberViewList) {
+    dom.btnMemberViewList.classList.toggle('is-active', isList);
+    dom.btnMemberViewList.setAttribute('aria-pressed', String(isList));
+  }
+  if (dom.btnMemberViewKanban) {
+    dom.btnMemberViewKanban.classList.toggle('is-active', !isList);
+    dom.btnMemberViewKanban.setAttribute('aria-pressed', String(!isList));
+  }
+}
+
+function openMemberDetailModal(memberName) {
+  state.memberDetailName = memberName;
+  state.memberDetailTaskFilter = 'all';
+  document
+    .querySelectorAll('[data-member-task-filter]')
+    .forEach((b) => b.classList.toggle('is-active', b.dataset.memberTaskFilter === 'all'));
+  updateMemberDetailViewButtons();
+  renderMemberDetailModalContent(memberName);
+  dom.memberDetailBackdrop.hidden = false;
+}
+
+function closeMemberDetailModal() {
+  dom.memberDetailBackdrop.hidden = true;
+  state.memberDetailName = null;
+}
+
+function openConfirmDialog({ title, text, buttonLabel = 'Eliminar', onConfirm }) {
+  dom.confirmModalTitle.textContent = title;
+  dom.confirmModalText.textContent = text;
+  dom.btnApproveConfirm.textContent = buttonLabel;
+  state.confirmAction = onConfirm;
+  dom.confirmModalBackdrop.hidden = false;
+  dom.btnApproveConfirm.focus();
+}
+
+function closeConfirmModal() {
+  dom.confirmModalBackdrop.hidden = true;
+  state.confirmAction = null;
+}
+
+/* ==========================================================================
+   Eventos y Drag & Drop
+   ========================================================================== */
+
+function updateViewSwitchButtons() {
+  dom.btnViewKanban.classList.toggle('is-active', state.view === 'kanban');
+  dom.btnViewKanban.setAttribute('aria-pressed', String(state.view === 'kanban'));
+  dom.btnViewList.classList.toggle('is-active', state.view === 'list');
+  dom.btnViewList.setAttribute('aria-pressed', String(state.view === 'list'));
+}
+
+function setupKanbanDropZones() {
+  document.querySelectorAll('.kanban-column').forEach((column) => {
+    const targetStatus = column.dataset.status;
+
+    column.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      column.classList.add('is-drag-over');
+    });
+
+    column.addEventListener('dragleave', (event) => {
+      if (!column.contains(event.relatedTarget)) {
+        column.classList.remove('is-drag-over');
+      }
+    });
+
+    column.addEventListener('drop', async (event) => {
+      event.preventDefault();
+      column.classList.remove('is-drag-over');
+      const droppedId = event.dataTransfer.getData('text/plain') || state.draggedItemId;
+      if (!droppedId) return;
+      await handleStatusChange(droppedId, targetStatus);
+    });
+  });
+}
+
+function bindEvents() {
+  // Navegación sidebar
+  document.querySelectorAll('.nav-item[data-section]').forEach((btn) => {
+    btn.addEventListener('click', () => setActiveSection(btn.dataset.section));
+  });
+
+  // Selector de temas (sidebar y Configuración)
+  document.querySelectorAll('[data-theme-select]').forEach((btn) => {
+    btn.addEventListener('click', () => handleThemeSelect(btn.dataset.themeSelect));
+  });
+
+  dom.btnOpenSidebar.addEventListener('click', openMobileSidebar);
+  dom.btnCloseSidebar.addEventListener('click', closeMobileSidebar);
+  dom.sidebarOverlay.addEventListener('click', closeMobileSidebar);
+
+  // Acciones rápidas y controles de la sección Resumen
+  dom.btnDashNewTask.addEventListener('click', () => openCreateModal({ defaultType: 'tarea' }));
+  dom.btnDashNewBug.addEventListener('click', () => openCreateModal({ defaultType: 'incidencia' }));
+
+  document.querySelectorAll('[data-jump-section]').forEach((btn) => {
+    btn.addEventListener('click', () => setActiveSection(btn.dataset.jumpSection));
+  });
+
+  dom.chartTypeSwitch.querySelectorAll('[data-chart-type]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.chartType = btn.dataset.chartType;
+      dom.chartTypeSwitch
+        .querySelectorAll('[data-chart-type]')
+        .forEach((b) => b.classList.toggle('is-active', b === btn));
+      renderPhaseLineChart();
+    });
+  });
+
+  dom.chartRangeSwitch.querySelectorAll('[data-chart-range]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.chartRange = Number.parseInt(btn.dataset.chartRange, 10) || 14;
+      dom.chartRangeSwitch
+        .querySelectorAll('[data-chart-range]')
+        .forEach((b) => b.classList.toggle('is-active', b === btn));
+      renderPhaseLineChart();
+    });
+  });
+
+  dom.chartPhaseLegend.querySelectorAll('[data-chart-phase]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const phase = btn.dataset.chartPhase;
+      state.chartPhases[phase] = !state.chartPhases[phase];
+      btn.classList.toggle('is-active', state.chartPhases[phase]);
+      renderPhaseLineChart();
+    });
+  });
+
+  dom.sectionResumen.addEventListener('click', (event) => {
+    const prioBtn = event.target.closest('[data-filter-priority]');
+    if (prioBtn) {
+      const prio = prioBtn.dataset.filterPriority;
+      state.filters = { query: '', type: 'all', assignee: 'all', entity: 'all', priority: prio, status: 'all' };
+      dom.searchInput.value = '';
+      dom.filterType.value = 'all';
+      dom.filterAssignee.value = 'all';
+      if (dom.filterEntity) dom.filterEntity.value = 'all';
+      dom.filterPriority.value = prio;
+      setActiveSection('tablero');
+      return;
+    }
+
+    const openMember = event.target.closest('[data-open-member]');
+    if (openMember) {
+      openMemberDetailModal(openMember.dataset.openMember);
+      return;
+    }
+
+    const editEl = event.target.closest('[data-action="edit"]');
+    if (editEl) {
+      openEditModal(editEl.dataset.id);
+    }
+  });
+
+  dom.sectionResumen.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const urgentRow = event.target.closest('.urgent-row[data-action="edit"]');
+    if (!urgentRow) return;
+    event.preventDefault();
+    openEditModal(urgentRow.dataset.id);
+  });
+
+  // Cambio de vista Kanban / Lista
+  [dom.btnViewKanban, dom.btnViewList].forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.view = btn.dataset.view;
+      updateViewSwitchButtons();
+      renderAll();
+    });
+  });
+
+  // Filtros tablero
+  dom.searchInput.addEventListener('input', (e) => {
+    state.filters.query = e.target.value;
+    renderAll();
+  });
+  dom.filterType.addEventListener('change', (e) => {
+    state.filters.type = e.target.value;
+    renderAll();
+  });
+  dom.filterAssignee.addEventListener('change', (e) => {
+    state.filters.assignee = e.target.value;
+    renderAll();
+  });
+  if (dom.filterEntity) {
+    dom.filterEntity.addEventListener('change', (e) => {
+      state.filters.entity = e.target.value;
+      renderAll();
+    });
+  }
+  dom.filterPriority.addEventListener('change', (e) => {
+    state.filters.priority = e.target.value;
+    renderAll();
+  });
+  if (dom.statusQuickFilterBar) {
+    dom.statusQuickFilterBar.querySelectorAll('[data-status-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextStatus = btn.dataset.statusFilter || 'all';
+        state.filters.status = nextStatus;
+        if (nextStatus !== 'all') {
+          state.view = 'list';
+          updateViewSwitchButtons();
+        }
+        renderAll();
+      });
+    });
+  }
+  dom.btnClearFilters.addEventListener('click', () => {
+    state.filters = { query: '', type: 'all', assignee: 'all', entity: 'all', priority: 'all', status: 'all' };
+    dom.searchInput.value = '';
+    dom.filterType.value = 'all';
+    dom.filterAssignee.value = 'all';
+    if (dom.filterEntity) dom.filterEntity.value = 'all';
+    dom.filterPriority.value = 'all';
+    renderAll();
+  });
+
+  // Sección Entidades: búsqueda, filtros por categoría y acciones por fila
+  dom.entitySearchInput.addEventListener('input', (e) => {
+    state.entitySearch = e.target.value;
+    renderEntitiesSection();
+  });
+
+  document.querySelectorAll('[data-entity-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.entityFilter = btn.dataset.entityFilter;
+      syncEntityFilterPills();
+      renderEntitiesSection();
+    });
+  });
+
+  dom.btnAddEntity.addEventListener('click', () => openEntityModal(null));
+
+  dom.entitiesTableBody.addEventListener('click', (event) => {
+    const showAllBtn = event.target.closest('[data-entity-show-all]');
+    if (showAllBtn) {
+      state.entityFilter = 'all';
+      syncEntityFilterPills();
+      renderEntitiesSection();
+      return;
+    }
+    const newTaskBtn = event.target.closest('[data-entity-new-task]');
+    if (newTaskBtn) {
+      openCreateModal({ defaultType: 'tarea', defaultEntityCode: newTaskBtn.dataset.entityNewTask });
+      return;
+    }
+    const viewTasksBtn = event.target.closest('[data-entity-view-tasks]');
+    if (viewTasksBtn) {
+      const code = viewTasksBtn.dataset.entityViewTasks;
+      state.filters = { query: '', type: 'all', assignee: 'all', entity: code, priority: 'all', status: 'all' };
+      dom.searchInput.value = '';
+      dom.filterType.value = 'all';
+      dom.filterAssignee.value = 'all';
+      dom.filterPriority.value = 'all';
+      syncEntityFilterSelect();
+      setActiveSection('tablero');
+      return;
+    }
+    const editBtn = event.target.closest('[data-entity-edit]');
+    if (editBtn) {
+      openEntityModal(editBtn.dataset.entityEdit);
+    }
+  });
+
+  // Filtros sección Equipo y organigrama interactivo
+  dom.teamSearchInput.addEventListener('input', (e) => {
+    state.teamSearch = e.target.value;
+    renderTeamSheets();
+  });
+  dom.teamFilterSection.addEventListener('change', (e) => {
+    state.teamFilterSection = e.target.value;
+    renderTeamSheets();
+  });
+  dom.teamFilterLevel.addEventListener('change', (e) => {
+    state.teamFilterLevel = e.target.value;
+    renderTeamSheets();
+  });
+  dom.teamFilterMode.addEventListener('change', (e) => {
+    state.teamFilterMode = e.target.value;
+    renderTeamSheets();
+  });
+  dom.orgHierarchyBanner.addEventListener('click', (event) => {
+    const resetBtn = event.target.closest('[data-org-reset]');
+    if (resetBtn) {
+      state.teamFilterSection = 'all';
+      state.teamFilterLevel = 'all';
+      state.teamFilterMode = 'all';
+      dom.teamFilterSection.value = 'all';
+      dom.teamFilterLevel.value = 'all';
+      dom.teamFilterMode.value = 'all';
+      renderTeamSheets();
+      return;
+    }
+
+    const secBtn = event.target.closest('[data-org-filter-section]');
+    if (secBtn) {
+      const targetSec = secBtn.dataset.orgFilterSection;
+      state.teamFilterSection = state.teamFilterSection === targetSec ? 'all' : targetSec;
+      state.teamFilterLevel = 'all';
+      dom.teamFilterSection.value = state.teamFilterSection;
+      dom.teamFilterLevel.value = 'all';
+      renderTeamSheets();
+      return;
+    }
+
+    const lvlBtn = event.target.closest('[data-org-filter-level]');
+    if (lvlBtn) {
+      const targetLvl = lvlBtn.dataset.orgFilterLevel;
+      state.teamFilterLevel = state.teamFilterLevel === targetLvl ? 'all' : targetLvl;
+      state.teamFilterSection = 'all';
+      dom.teamFilterLevel.value = state.teamFilterLevel;
+      dom.teamFilterSection.value = 'all';
+      renderTeamSheets();
+    }
+  });
+  dom.btnAddProfileFromTeam.addEventListener('click', () => openProfileModal(null, 'equipo'));
+
+  // Filtros sección Colaboradores
+  if (dom.collabSearchInput) {
+    dom.collabSearchInput.addEventListener('input', (e) => {
+      state.collabSearch = e.target.value;
+      renderCollaboratorsSection();
+    });
+  }
+  if (dom.collabFilterSection) {
+    dom.collabFilterSection.addEventListener('change', (e) => {
+      state.collabFilterSection = e.target.value;
+      renderCollaboratorsSection();
+    });
+  }
+  document.querySelectorAll('[data-collab-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.collabFilter = btn.dataset.collabFilter;
+      document
+        .querySelectorAll('[data-collab-filter]')
+        .forEach((b) => b.classList.toggle('is-active', b === btn));
+      renderCollaboratorsSection();
+    });
+  });
+  dom.btnAddProfileFromCollab.addEventListener('click', () => openProfileModal(null, 'colaborador'));
+
+  // Delegación global para interacciones en tarjetas, tablas, fichas y modal de detalle
+  const interactiveContainers = [
+    dom.kanbanBoard,
+    dom.listView,
+    dom.memberSheetsGrid,
+    dom.collabList,
+    dom.memberDetailList,
+  ];
+
+  interactiveContainers.forEach((container) => {
+    container.addEventListener('click', (event) => {
+      const quickAdd = event.target.closest('[data-quick-add]');
+      if (quickAdd) {
+        openCreateModal({ defaultStatus: quickAdd.dataset.quickAdd });
+        return;
+      }
+
+      const openMember = event.target.closest('[data-open-member]');
+      if (openMember) {
+        openMemberDetailModal(openMember.dataset.openMember);
+        return;
+      }
+
+      const assignMember = event.target.closest('[data-assign-member]');
+      if (assignMember) {
+        openCreateModal({ defaultAssignee: assignMember.dataset.assignMember });
+        return;
+      }
+
+      const editProfile = event.target.closest('[data-edit-profile]');
+      if (editProfile) {
+        openProfileModal(editProfile.dataset.editProfile);
+        return;
+      }
+
+      const actionEl = event.target.closest('[data-action]');
+      if (!actionEl) return;
+      const { action, id, subtaskId } = actionEl.dataset;
+      if (action === 'edit') {
+        openEditModal(id);
+      } else if (action === 'edit-subtask') {
+        openSubtaskModal({ mode: 'persisted', itemId: id, subtaskId });
+      } else if (action === 'delete-subtask') {
+        handleDeleteSubtask(id, subtaskId);
+      } else if (action === 'delete') {
+        const target = state.items.find((i) => i.id === id);
+        if (!target) return;
+        openConfirmDialog({
+          title: 'Eliminar registro',
+          text: `¿Seguro que deseas eliminar ${target.code} ("${target.title}")? Esta acción no se puede deshacer.`,
+          buttonLabel: 'Eliminar',
+          onConfirm: async () => {
+            await storage.delete(id);
+            state.items = state.items.filter((i) => i.id !== id);
+            closeItemModal();
+            syncAssigneeSelects();
+            renderAll();
+            showToast(`${target.code} eliminado`);
+          },
+        });
+      }
+    });
+
+    container.addEventListener('change', (event) => {
+      const sel = event.target.closest('select[data-action="status"]');
+      if (sel) {
+        handleStatusChange(sel.dataset.id, sel.value);
+        return;
+      }
+      const subSel = event.target.closest('select[data-action="subtask-status"]');
+      if (subSel) {
+        handleUpdateSubtask(
+          subSel.dataset.id,
+          subSel.dataset.subtaskId,
+          { status: subSel.value },
+          { silent: true }
+        );
+        return;
+      }
+      const subToggle = event.target.closest('input[data-action="toggle-subtask"]');
+      if (subToggle) {
+        handleToggleSubtask(subToggle.dataset.id, subToggle.dataset.subtaskId);
+      }
+    });
+  });
+
+  // Creación inline de subtareas (título, comentario, estado y fecha) dentro de la ficha ampliada
+  dom.memberDetailList.addEventListener('submit', async (event) => {
+    const form = event.target.closest('form[data-subtask-form]');
+    if (!form) return;
+    event.preventDefault();
+    const itemId = form.dataset.subtaskForm;
+    const titleInput = form.querySelector('input[name="subtaskTitle"]');
+    const commentInput = form.querySelector('input[name="subtaskComment"]');
+    const statusSelect = form.querySelector('select[name="subtaskStatus"]');
+    const dueInput = form.querySelector('input[name="subtaskDueDate"]');
+
+    const title = titleInput?.value.trim();
+    if (!title) return;
+
+    const payload = {
+      title,
+      comment: commentInput?.value.trim() || '',
+      status: statusSelect?.value || 'pendiente',
+      dueDate: dueInput?.value.trim() || '',
+    };
+
+    form.reset();
+    await handleAddSubtask(itemId, payload);
+  });
+
+  // Botones cabecera
+  dom.btnNewItem.addEventListener('click', () => {
+    if (state.section === 'notas') {
+      openCreateNoteModal();
+    } else {
+      openCreateModal();
+    }
+  });
+  dom.btnQuickExport.addEventListener('click', handleExportJson);
+  dom.btnQuickImport.addEventListener('click', () => dom.importFileInput.click());
+  dom.importFileInput.addEventListener('change', (e) => handleImportJsonFile(e.target.files?.[0]));
+
+  // Configuración
+  dom.settingsForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      state.settings = await storage.saveSettings({
+        workspaceName: dom.settingWorkspaceName.value.trim() || 'TeamFlow',
+        workspaceTagline: dom.settingWorkspaceTagline.value.trim() || 'Gestión operativa de equipo',
+        defaultView: dom.settingDefaultView.value,
+        compactCards: dom.settingCompactCards.checked,
+      });
+      state.view = state.settings.defaultView;
+      updateViewSwitchButtons();
+      applySettingsToUi();
+      showToast('Preferencias guardadas');
+    } catch (error) {
+      showToast(error.message, { variant: 'error' });
+    }
+  });
+
+  dom.btnSettingsDownloadHtml.addEventListener('click', handleDownloadStandaloneHtml);
+  dom.btnSettingsExport.addEventListener('click', handleExportJson);
+  dom.btnSettingsImport.addEventListener('click', () => dom.importFileInput.click());
+  dom.btnSettingsClearAll.addEventListener('click', () => {
+    openConfirmDialog({
+      title: 'Borrar datos y empezar de cero',
+      text: 'Se eliminarán todas las tareas, incidencias, subtareas y fichas de equipo de ejemplo para dejar la aplicación limpia (se conservarán tu catálogo de Entidades, el tema visual y el nombre del espacio). Podrás restaurar los datos demo cuando quieras.',
+      buttonLabel: 'Vaciar aplicación',
+      onConfirm: async () => {
+        await storage.clearAllData();
+        closeMemberDetailModal();
+        await loadInitialData();
+        showToast('Aplicación limpiada: lista para empezar de cero');
+      },
+    });
+  });
+  dom.btnSettingsReset.addEventListener('click', () => {
+    openConfirmDialog({
+      title: 'Restaurar datos demo',
+      text: 'Se reemplazarán los registros, perfiles y configuración actuales por el conjunto de demostración inicial.',
+      buttonLabel: 'Restaurar',
+      onConfirm: async () => {
+        await storage.resetDemoData();
+        closeMemberDetailModal();
+        await loadInitialData();
+        showToast('Datos de ejemplo restaurados');
+      },
+    });
+  });
+
+  // Modal Item
+  dom.itemForm.addEventListener('submit', handleSaveItemForm);
+  dom.btnCloseItemModal.addEventListener('click', closeItemModal);
+  dom.btnCancelItemModal.addEventListener('click', closeItemModal);
+  dom.itemModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === dom.itemModalBackdrop) closeItemModal();
+  });
+  dom.btnDeleteFromModal.addEventListener('click', () => {
+    const id = state.editingId;
+    const target = state.items.find((i) => i.id === id);
+    if (!target) return;
+    openConfirmDialog({
+      title: 'Eliminar registro',
+      text: `¿Seguro que deseas eliminar ${target.code} ("${target.title}")?`,
+      buttonLabel: 'Eliminar',
+      onConfirm: async () => {
+        await storage.delete(id);
+        state.items = state.items.filter((i) => i.id !== id);
+        closeItemModal();
+        syncAssigneeSelects();
+        renderAll();
+        showToast(`${target.code} eliminado`);
+      },
+    });
+  });
+
+  // Editor de subtareas dentro del modal Crear/Editar tarea
+  function addDraftSubtaskFromModal() {
+    const title = dom.modalSubtaskInput.value.trim();
+    if (!title) return;
+    const status = dom.modalSubtaskStatus.value || 'pendiente';
+    state.draftSubtasks.push({
+      id: `sub-draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      comment: dom.modalSubtaskComment.value.trim(),
+      status,
+      dueDate: dom.modalSubtaskDueDate.value.trim(),
+      done: status === 'resuelto',
+    });
+    resetModalSubtaskComposer();
+    renderModalSubtasks();
+    dom.modalSubtaskInput.focus();
+  }
+
+  dom.btnAddModalSubtask.addEventListener('click', addDraftSubtaskFromModal);
+  [dom.modalSubtaskInput, dom.modalSubtaskComment].forEach((inputEl) => {
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addDraftSubtaskFromModal();
+      }
+    });
+  });
+  dom.modalSubtasksList.addEventListener('change', (e) => {
+    const toggle = e.target.closest('input[data-draft-toggle]');
+    if (toggle) {
+      const idx = Number.parseInt(toggle.dataset.draftToggle, 10);
+      if (state.draftSubtasks[idx]) {
+        state.draftSubtasks[idx].done = toggle.checked;
+        state.draftSubtasks[idx].status = toggle.checked ? 'resuelto' : 'pendiente';
+        renderModalSubtasks();
+      }
+      return;
+    }
+    const sel = e.target.closest('select[data-draft-status]');
+    if (sel) {
+      const idx = Number.parseInt(sel.dataset.draftStatus, 10);
+      if (state.draftSubtasks[idx]) {
+        state.draftSubtasks[idx].status = sel.value;
+        state.draftSubtasks[idx].done = sel.value === 'resuelto';
+        renderModalSubtasks();
+      }
+    }
+  });
+  dom.modalSubtasksList.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('[data-draft-edit]');
+    if (editBtn) {
+      const idx = Number.parseInt(editBtn.dataset.draftEdit, 10);
+      openSubtaskModal({ mode: 'draft', draftIndex: idx });
+      return;
+    }
+    const rem = e.target.closest('button[data-draft-remove]');
+    if (!rem) return;
+    const idx = Number.parseInt(rem.dataset.draftRemove, 10);
+    state.draftSubtasks.splice(idx, 1);
+    renderModalSubtasks();
+  });
+
+  // Modal Editar Subtarea (compatible con modo borrador y modo persistido)
+  dom.btnCloseSubtaskModal.addEventListener('click', closeSubtaskModal);
+  dom.btnCancelSubtaskModal.addEventListener('click', closeSubtaskModal);
+  dom.subtaskModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === dom.subtaskModalBackdrop) closeSubtaskModal();
+  });
+
+  dom.subtaskEditForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ctx = state.editingSubtask;
+    if (!ctx) return;
+
+    const title = dom.subtaskEditTitle.value.trim();
+    if (!title) {
+      dom.subtaskEditTitle.focus();
+      return;
+    }
+
+    const patch = {
+      title,
+      comment: dom.subtaskEditComment.value.trim(),
+      status: dom.subtaskEditStatus.value,
+      dueDate: dom.subtaskEditDueDate.value.trim(),
+      done: dom.subtaskEditStatus.value === 'resuelto',
+    };
+
+    if (ctx.mode === 'draft') {
+      if (state.draftSubtasks[ctx.draftIndex]) {
+        state.draftSubtasks[ctx.draftIndex] = {
+          ...state.draftSubtasks[ctx.draftIndex],
+          ...patch,
+        };
+        renderModalSubtasks();
+      }
+      closeSubtaskModal();
+      showToast('Subtarea actualizada');
+    } else {
+      await handleUpdateSubtask(ctx.itemId, ctx.subtaskId, patch);
+      closeSubtaskModal();
+    }
+  });
+
+  dom.btnDeleteSubtaskFromModal.addEventListener('click', async () => {
+    const ctx = state.editingSubtask;
+    if (!ctx) return;
+    if (ctx.mode === 'draft') {
+      state.draftSubtasks.splice(ctx.draftIndex, 1);
+      renderModalSubtasks();
+      closeSubtaskModal();
+      showToast('Subtarea eliminada');
+    } else {
+      await handleDeleteSubtask(ctx.itemId, ctx.subtaskId);
+      closeSubtaskModal();
+    }
+  });
+
+  // Selector editable inline
+  dom.btnToggleInlineMember.addEventListener('click', () => {
+    dom.inlineMemberBox.hidden = !dom.inlineMemberBox.hidden;
+    if (!dom.inlineMemberBox.hidden) dom.inlineMemberInput.focus();
+  });
+
+  async function saveInlineMember() {
+    const name = dom.inlineMemberInput.value.trim();
+    if (!name) return;
+    try {
+      await storage.addTeamMember(name);
+      state.profiles = await storage.getTeamProfiles();
+      syncAssigneeSelects(name);
+      dom.inlineMemberInput.value = '';
+      dom.inlineMemberBox.hidden = true;
+      dom.itemAssigneeError.hidden = true;
+      renderAll();
+      showToast(`Miembro "${name}" añadido al equipo`);
+    } catch (error) {
+      showToast(error.message, { variant: 'error' });
+    }
+  }
+  dom.btnSaveInlineMember.addEventListener('click', saveInlineMember);
+  dom.inlineMemberInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveInlineMember();
+    }
+  });
+
+  // Modal Perfil
+  dom.btnCloseProfileModal.addEventListener('click', closeProfileModal);
+  dom.btnCancelProfileModal.addEventListener('click', closeProfileModal);
+  dom.profileModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === dom.profileModalBackdrop) closeProfileModal();
+  });
+
+  dom.profileSectionUnit.addEventListener('change', () => {
+    const sec = dom.profileSectionUnit.value;
+    syncProfileNegociadoOptions(sec);
+    dom.profileReportsTo.value = suggestReportsTo(dom.profilePositionLevel.value, sec);
+  });
+
+  dom.profilePositionLevel.addEventListener('change', () => {
+    const lvl = dom.profilePositionLevel.value;
+    if (lvl === 'jefe_servicio') {
+      dom.profileSectionUnit.value = 'Dirección del Servicio';
+      dom.profileAssignmentMode.value = 'titular';
+    } else if (lvl === 'jefe_seccion' && dom.profileSectionUnit.value === 'Dirección del Servicio') {
+      dom.profileSectionUnit.value = 'Gestión Tributaria';
+      dom.profileAssignmentMode.value = 'titular';
+    } else if (lvl === 'administrativo' && dom.profileAssignmentMode.value === 'titular') {
+      dom.profileAssignmentMode.value = 'itinerante';
+    }
+    const sec = dom.profileSectionUnit.value;
+    syncProfileNegociadoOptions(sec);
+    if (lvl === 'jefe_seccion') {
+      dom.profileNegociadoUnit.value = 'Jefatura de Sección';
+    } else if (lvl === 'jefe_negociado') {
+      const firstNeg = (ORG_STRUCTURE[sec] || []).find((u) => u.startsWith('Negociado'));
+      if (firstNeg) dom.profileNegociadoUnit.value = firstNeg;
+    }
+    dom.profileReportsTo.value = suggestReportsTo(lvl, sec);
+  });
+
+  dom.profileForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = dom.profileName.value.trim();
+    if (!name) return;
+    const collaboratingSections = Array.from(
+      dom.profileCollabSections.querySelectorAll('input[name="collabSection"]:checked')
+    ).map((cb) => cb.value);
+
+    try {
+      await storage.saveTeamProfile({
+        id: state.editingProfileId || undefined,
+        employeeCode: dom.profileEmployeeCode.value.trim(),
+        name,
+        role: dom.profileRole.value.trim(),
+        kind: dom.profileKind.value,
+        specialty: dom.profileSpecialty.value.trim(),
+        email: dom.profileEmail.value.trim(),
+        phone: dom.profilePhone.value.trim(),
+        extension: dom.profileExtension.value.trim(),
+        positionLevel: dom.profilePositionLevel.value,
+        sectionUnit: dom.profileSectionUnit.value,
+        negociadoUnit: dom.profileNegociadoUnit.value,
+        assignmentMode: dom.profileAssignmentMode.value,
+        reportsTo: dom.profileReportsTo.value.trim(),
+        collaboratingSections,
+      });
+      state.profiles = await storage.getTeamProfiles();
+      state.items = await storage.getAll();
+      syncAssigneeSelects();
+      closeProfileModal();
+      renderAll();
+      showToast(`Ficha de "${name}" guardada`);
+    } catch (error) {
+      showToast(error.message, { variant: 'error' });
+    }
+  });
+
+  dom.btnDeleteProfile.addEventListener('click', () => {
+    const id = state.editingProfileId;
+    const profile = state.profiles.find((p) => p.id === id);
+    if (!profile) return;
+    openConfirmDialog({
+      title: 'Eliminar perfil',
+      text: `¿Eliminar a "${profile.name}" del directorio? Sus tareas históricas permanecerán en el tablero.`,
+      buttonLabel: 'Eliminar',
+      onConfirm: async () => {
+        state.profiles = await storage.deleteTeamProfile(profile.id);
+        closeProfileModal();
+        closeMemberDetailModal();
+        syncAssigneeSelects();
+        renderAll();
+        showToast(`Perfil de "${profile.name}" eliminado`);
+      },
+    });
+  });
+
+  // Modal Ficha Detallada Miembro
+  dom.btnCloseMemberDetail.addEventListener('click', closeMemberDetailModal);
+  dom.btnDoneMemberDetail.addEventListener('click', closeMemberDetailModal);
+  dom.memberDetailBackdrop.addEventListener('click', (e) => {
+    if (e.target === dom.memberDetailBackdrop) closeMemberDetailModal();
+  });
+  dom.btnAssignToMemberDetail.addEventListener('click', () => {
+    const targetName = state.memberDetailName;
+    openCreateModal({ defaultAssignee: targetName });
+  });
+  dom.btnEditMemberFromDetail.addEventListener('click', () => {
+    const pid = dom.btnEditMemberFromDetail.dataset.profileId;
+    const profile = state.profiles.find((p) => p.id === pid);
+    if (profile) {
+      openProfileModal(profile.id);
+    } else if (state.memberDetailName) {
+      openProfileModal(null, 'equipo');
+      dom.profileName.value = state.memberDetailName;
+    }
+  });
+  document.querySelectorAll('[data-member-task-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.memberDetailTaskFilter = btn.dataset.memberTaskFilter;
+      document
+        .querySelectorAll('[data-member-task-filter]')
+        .forEach((b) => b.classList.toggle('is-active', b === btn));
+      if (state.memberDetailName) renderMemberDetailModalContent(state.memberDetailName);
+    });
+  });
+
+  document.querySelectorAll('[data-member-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.memberDetailView = btn.dataset.memberView === 'kanban' ? 'kanban' : 'list';
+      updateMemberDetailViewButtons();
+      if (state.memberDetailName) renderMemberDetailModalContent(state.memberDetailName);
+    });
+  });
+
+  // Drag & Drop en el modo Kanban dentro de la ficha individual del miembro
+  dom.memberDetailList.addEventListener('dragstart', (event) => {
+    const card = event.target.closest('.member-kanban-card');
+    if (!card) return;
+    state.draggedItemId = card.dataset.id;
+    card.classList.add('is-dragging');
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', card.dataset.id);
+    }
+  });
+
+  dom.memberDetailList.addEventListener('dragend', (event) => {
+    const card = event.target.closest('.member-kanban-card');
+    if (card) card.classList.remove('is-dragging');
+    dom.memberDetailList
+      .querySelectorAll('.member-kanban-col.is-drag-over')
+      .forEach((col) => col.classList.remove('is-drag-over'));
+    state.draggedItemId = null;
+  });
+
+  dom.memberDetailList.addEventListener('dragover', (event) => {
+    const col = event.target.closest('.member-kanban-col[data-member-kanban-status]');
+    if (!col) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    col.classList.add('is-drag-over');
+  });
+
+  dom.memberDetailList.addEventListener('dragleave', (event) => {
+    const col = event.target.closest('.member-kanban-col[data-member-kanban-status]');
+    if (!col) return;
+    if (!col.contains(event.relatedTarget)) {
+      col.classList.remove('is-drag-over');
+    }
+  });
+
+  dom.memberDetailList.addEventListener('drop', async (event) => {
+    const col = event.target.closest('.member-kanban-col[data-member-kanban-status]');
+    if (!col) return;
+    event.preventDefault();
+    col.classList.remove('is-drag-over');
+    const targetStatus = col.dataset.memberKanbanStatus;
+    const droppedId = event.dataTransfer?.getData('text/plain') || state.draggedItemId;
+    if (!droppedId || !targetStatus) return;
+    await handleStatusChange(droppedId, targetStatus);
+  });
+
+  // Modal Descargar / Copiar HTML
+  dom.btnCloseHtmlExportModal.addEventListener('click', closeHtmlExportModal);
+  dom.btnDoneHtmlExportModal.addEventListener('click', closeHtmlExportModal);
+  dom.htmlExportModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === dom.htmlExportModalBackdrop) closeHtmlExportModal();
+  });
+  dom.btnSaveHtmlFile.addEventListener('click', saveGeneratedHtmlToDisk);
+  dom.btnCopyHtmlCode.addEventListener('click', copyGeneratedHtmlToClipboard);
+  dom.btnSelectAllHtmlCode.addEventListener('click', selectAllGeneratedHtml);
+
+  // Combobox buscable de Entidad dentro del Modal de Tareas
+  dom.itemEntitySearch.addEventListener('focus', () => {
+    renderItemEntityDropdown(dom.itemEntitySearch.value);
+  });
+  dom.itemEntitySearch.addEventListener('input', () => {
+    const val = dom.itemEntitySearch.value.trim();
+    if (!val) {
+      dom.itemEntityCode.value = '';
+      dom.itemEntityHint.textContent = 'Sin entidad vinculada (tarea general del servicio).';
+      dom.btnClearItemEntity.hidden = true;
+    }
+    renderItemEntityDropdown(val);
+  });
+  dom.itemEntitySearch.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !dom.itemEntityDropdown.hidden) {
+      event.stopPropagation();
+      closeItemEntityDropdown();
+      return;
+    }
+    if (event.key === 'Enter' && !dom.itemEntityDropdown.hidden) {
+      const firstMatch = dom.itemEntityDropdown.querySelector('.entity-combobox__option[data-pick-entity]:not([data-pick-entity=""])');
+      if (firstMatch) {
+        event.preventDefault();
+        setItemModalEntity(firstMatch.dataset.pickEntity);
+        closeItemEntityDropdown();
+      }
+    }
+  });
+  dom.itemEntityDropdown.addEventListener('mousedown', (event) => {
+    const opt = event.target.closest('[data-pick-entity]');
+    if (!opt) return;
+    event.preventDefault();
+    setItemModalEntity(opt.dataset.pickEntity);
+    closeItemEntityDropdown();
+  });
+  dom.btnClearItemEntity.addEventListener('click', () => {
+    setItemModalEntity('');
+    closeItemEntityDropdown();
+    dom.itemEntitySearch.focus();
+  });
+  document.addEventListener('click', (event) => {
+    if (dom.itemEntityDropdown.hidden) return;
+    if (!dom.itemEntityCombobox.contains(event.target)) {
+      // Restaurar texto si el usuario escribió algo sin elegir
+      setItemModalEntity(dom.itemEntityCode.value);
+      closeItemEntityDropdown();
+    }
+  });
+
+  // Modal Crear / Editar Entidad
+  dom.entityForm.addEventListener('submit', handleSaveEntityForm);
+  dom.btnCloseEntityModal.addEventListener('click', closeEntityModal);
+  dom.btnCancelEntityModal.addEventListener('click', closeEntityModal);
+  dom.entityModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === dom.entityModalBackdrop) closeEntityModal();
+  });
+  dom.btnDeleteEntity.addEventListener('click', () => {
+    const ent = state.entities.find((e) => e.id === state.editingEntityId);
+    if (!ent) return;
+    const linkedCount = state.items.filter((i) => i.entityCode === ent.code).length;
+    openConfirmDialog({
+      title: `Eliminar entidad ${ent.code}`,
+      text:
+        linkedCount > 0
+          ? `¿Eliminar "${ent.code} · ${ent.name}"? Se desvinculará de ${linkedCount} ${linkedCount === 1 ? 'tarea asociada' : 'tareas asociadas'} (las tareas se conservarán).`
+          : `¿Seguro que deseas eliminar "${ent.code} · ${ent.name}" del catálogo de Entidades?`,
+      buttonLabel: 'Eliminar',
+      onConfirm: async () => {
+        state.entities = await storage.deleteEntity(ent.id);
+        state.items = await storage.getAll();
+        syncEntityFilterSelect();
+        closeEntityModal();
+        renderAll();
+        showToast(`Entidad ${ent.code} eliminada`);
+      },
+    });
+  });
+
+  // Documentación adjunta en Modal de Tarea/Incidencia
+  if (dom.btnAddAttachments && dom.itemAttachmentInput) {
+    dom.btnAddAttachments.addEventListener('click', (e) => {
+      e.stopPropagation();
+      dom.itemAttachmentInput.click();
+    });
+  }
+  if (dom.attachmentDropzone && dom.itemAttachmentInput) {
+    dom.attachmentDropzone.addEventListener('click', (e) => {
+      if (e.target === dom.itemAttachmentInput) return;
+      dom.itemAttachmentInput.click();
+    });
+    dom.attachmentDropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        dom.itemAttachmentInput.click();
+      }
+    });
+    dom.attachmentDropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      dom.attachmentDropzone.classList.add('is-drag-over');
+    });
+    dom.attachmentDropzone.addEventListener('dragleave', (e) => {
+      if (!dom.attachmentDropzone.contains(e.relatedTarget)) {
+        dom.attachmentDropzone.classList.remove('is-drag-over');
+      }
+    });
+    dom.attachmentDropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dom.attachmentDropzone.classList.remove('is-drag-over');
+      if (e.dataTransfer?.files?.length) {
+        queueDraftAttachments(e.dataTransfer.files);
+      }
+    });
+    dom.itemAttachmentInput.addEventListener('change', () => {
+      if (dom.itemAttachmentInput.files?.length) {
+        queueDraftAttachments(dom.itemAttachmentInput.files);
+      }
+      dom.itemAttachmentInput.value = '';
+    });
+  }
+  if (dom.modalAttachmentsList) {
+    dom.modalAttachmentsList.addEventListener('click', async (e) => {
+      const previewBtn = e.target.closest('[data-att-preview]');
+      if (previewBtn) {
+        const idx = Number.parseInt(previewBtn.dataset.attPreview, 10);
+        const att = state.draftAttachments[idx];
+        if (att) await openDocPreviewModal(att);
+        return;
+      }
+      const downloadBtn = e.target.closest('[data-att-download]');
+      if (downloadBtn) {
+        const idx = Number.parseInt(downloadBtn.dataset.attDownload, 10);
+        const att = state.draftAttachments[idx];
+        if (att) await downloadAttachment(att);
+        return;
+      }
+      const removeBtn = e.target.closest('[data-att-remove]');
+      if (removeBtn) {
+        const idx = Number.parseInt(removeBtn.dataset.attRemove, 10);
+        const [removed] = state.draftAttachments.splice(idx, 1);
+        if (removed && !removed._pendingFile && removed.storageKey) {
+          state.removedAttachmentKeys.push(removed.storageKey);
+        }
+        renderModalAttachments();
+        if (removed) {
+          showToast(`"${removed.name}" quitado (guarda el registro para confirmar)`);
+        }
+      }
+    });
+  }
+
+  // Modal Visor de Documento Adjunto
+  if (dom.btnCloseDocPreview) dom.btnCloseDocPreview.addEventListener('click', closeDocPreviewModal);
+  if (dom.btnDoneDocPreview) dom.btnDoneDocPreview.addEventListener('click', closeDocPreviewModal);
+  if (dom.docPreviewBackdrop) {
+    dom.docPreviewBackdrop.addEventListener('click', (e) => {
+      if (e.target === dom.docPreviewBackdrop) closeDocPreviewModal();
+    });
+  }
+  if (dom.btnDownloadPreviewDoc) {
+    dom.btnDownloadPreviewDoc.addEventListener('click', async () => {
+      if (state.previewDocMeta) await downloadAttachment(state.previewDocMeta);
+    });
+  }
+  if (dom.docPreviewBody) {
+    dom.docPreviewBody.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-preview-download]') && state.previewDocMeta) {
+        await downloadAttachment(state.previewDocMeta);
+      }
+    });
+  }
+
+  // Modal Confirmación
+  dom.btnCancelConfirm.addEventListener('click', closeConfirmModal);
+  dom.confirmModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === dom.confirmModalBackdrop) closeConfirmModal();
+  });
+  dom.btnApproveConfirm.addEventListener('click', async () => {
+    const fn = state.confirmAction;
+    closeConfirmModal();
+    if (typeof fn === 'function') {
+      try {
+        await fn();
+      } catch (error) {
+        showToast(error.message || 'Error ejecutando la acción.', { variant: 'error' });
+      }
+    }
+  });
+
+  // ========================================================================
+  // Eventos Sección Notas Post-it
+  // ========================================================================
+  if (dom.btnCopyNotesSql) {
+    dom.btnCopyNotesSql.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(SUPABASE_NOTES_SQL);
+        showToast('SQL copiado al portapapeles. Pégalo en el SQL Editor de Supabase.');
+      } catch {
+        showToast('No se pudo copiar automáticamente; consulta el archivo supabase_notes.sql.', { variant: 'error' });
+      }
+    });
+  }
+
+  if (dom.btnSyncNotesSupabase) {
+    dom.btnSyncNotesSupabase.addEventListener('click', async () => {
+      try {
+        state.notes = await storage.syncLocalNotesToSupabase();
+        renderAll();
+        showToast('Notas sincronizadas correctamente con Supabase');
+      } catch (error) {
+        showToast(error.message || 'No se pudo conectar con la tabla notes.', { variant: 'error' });
+      }
+    });
+  }
+
+  if (dom.noteQuickForm) {
+    dom.noteQuickForm.addEventListener('submit', handleQuickNoteSubmit);
+  }
+  if (dom.noteQuickContent) {
+    dom.noteQuickContent.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        dom.noteQuickForm?.requestSubmit();
+      }
+    });
+  }
+  if (dom.noteQuickColorGroup) {
+    dom.noteQuickColorGroup.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-quick-color]');
+      if (!btn) return;
+      setQuickNoteColor(btn.dataset.quickColor);
+    });
+  }
+  if (dom.btnNoteQuickPin) {
+    dom.btnNoteQuickPin.addEventListener('click', () => {
+      setQuickNotePinned(!state.quickNotePinned);
+    });
+  }
+  if (dom.btnOpenFullNoteModal) {
+    dom.btnOpenFullNoteModal.addEventListener('click', () => {
+      openCreateNoteModal({
+        title: dom.noteQuickTitle?.value.trim() || '',
+        content: dom.noteQuickContent?.value.trim() || '',
+        color: state.quickNoteColor,
+        category: dom.noteQuickCategory?.value || 'general',
+        pinned: state.quickNotePinned,
+      });
+    });
+  }
+
+  if (dom.noteSearchInput) {
+    dom.noteSearchInput.addEventListener('input', () => {
+      state.noteSearch = dom.noteSearchInput.value;
+      renderNotesSection();
+    });
+  }
+  if (dom.noteScopeSwitch) {
+    dom.noteScopeSwitch.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-note-scope]');
+      if (!btn) return;
+      state.noteScope = btn.dataset.noteScope;
+      dom.noteScopeSwitch.querySelectorAll('[data-note-scope]').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.noteScope === state.noteScope);
+      });
+      renderNotesSection();
+    });
+  }
+  if (dom.noteCategoryFilter) {
+    dom.noteCategoryFilter.addEventListener('change', () => {
+      state.noteCategoryFilter = dom.noteCategoryFilter.value;
+      renderNotesSection();
+    });
+  }
+  if (dom.noteColorFilterGroup) {
+    dom.noteColorFilterGroup.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-note-color-filter]');
+      if (!btn) return;
+      state.noteColorFilter = btn.dataset.noteColorFilter;
+      dom.noteColorFilterGroup.querySelectorAll('[data-note-color-filter]').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.noteColorFilter === state.noteColorFilter);
+      });
+      renderNotesSection();
+    });
+  }
+
+  // Delegación de acciones y Drag & Drop sobre las cuadrículas de Post-its
+  [dom.notesPinnedGrid, dom.notesGrid].filter(Boolean).forEach((grid) => {
+    grid.addEventListener('click', (e) => {
+      const recolorBtn = e.target.closest('[data-note-recolor]');
+      if (recolorBtn) {
+        handlePatchNote(recolorBtn.dataset.noteId, { color: recolorBtn.dataset.noteRecolor });
+        return;
+      }
+
+      const pinBtn = e.target.closest('[data-note-pin]');
+      if (pinBtn) {
+        const note = state.notes.find((n) => n.id === pinBtn.dataset.notePin);
+        if (note) {
+          handlePatchNote(note.id, { pinned: !note.pinned }, note.pinned ? 'Nota desfijada' : 'Nota fijada arriba');
+        }
+        return;
+      }
+
+      const dupBtn = e.target.closest('[data-note-duplicate]');
+      if (dupBtn) {
+        handleDuplicateNote(dupBtn.dataset.noteDuplicate);
+        return;
+      }
+
+      const archBtn = e.target.closest('[data-note-archive]');
+      if (archBtn) {
+        const note = state.notes.find((n) => n.id === archBtn.dataset.noteArchive);
+        if (note) {
+          handlePatchNote(
+            note.id,
+            { archived: !note.archived, pinned: note.archived ? note.pinned : false },
+            note.archived ? 'Nota restaurada' : 'Nota archivada'
+          );
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest('[data-note-delete]');
+      if (delBtn) {
+        handleDeleteNote(delBtn.dataset.noteDelete);
+        return;
+      }
+
+      const toTaskBtn = e.target.closest('[data-note-to-task]');
+      if (toTaskBtn) {
+        handleConvertNoteToTask(toTaskBtn.dataset.noteToTask);
+        return;
+      }
+
+      const editBody = e.target.closest('[data-note-edit]');
+      if (editBody) {
+        openEditNoteModal(editBody.dataset.noteEdit);
+      }
+    });
+
+    grid.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const editBody = e.target.closest('[data-note-edit]');
+      if (!editBody) return;
+      e.preventDefault();
+      openEditNoteModal(editBody.dataset.noteEdit);
+    });
+
+    grid.addEventListener('dragstart', (e) => {
+      const card = e.target.closest('[data-note-card]');
+      if (!card) return;
+      state.draggedNoteId = card.dataset.noteCard;
+      card.classList.add('is-dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', state.draggedNoteId);
+      }
+    });
+
+    grid.addEventListener('dragend', (e) => {
+      const card = e.target.closest('[data-note-card]');
+      if (card) card.classList.remove('is-dragging');
+      document.querySelectorAll('.postit-card.is-drag-over').forEach((el) => el.classList.remove('is-drag-over'));
+      state.draggedNoteId = null;
+    });
+
+    grid.addEventListener('dragover', (e) => {
+      const card = e.target.closest('[data-note-card]');
+      if (!card || !state.draggedNoteId || card.dataset.noteCard === state.draggedNoteId) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      card.classList.add('is-drag-over');
+    });
+
+    grid.addEventListener('dragleave', (e) => {
+      const card = e.target.closest('[data-note-card]');
+      if (card && !card.contains(e.relatedTarget)) {
+        card.classList.remove('is-drag-over');
+      }
+    });
+
+    grid.addEventListener('drop', (e) => {
+      const card = e.target.closest('[data-note-card]');
+      if (!card || !state.draggedNoteId) return;
+      e.preventDefault();
+      card.classList.remove('is-drag-over');
+      const sourceId = state.draggedNoteId;
+      const targetId = card.dataset.noteCard;
+      state.draggedNoteId = null;
+      handleNoteReorder(sourceId, targetId);
+    });
+  });
+
+  // Modal Nota Post-it
+  if (dom.noteForm) dom.noteForm.addEventListener('submit', handleSaveNoteForm);
+  if (dom.btnCloseNoteModal) dom.btnCloseNoteModal.addEventListener('click', closeNoteModal);
+  if (dom.btnCancelNoteModal) dom.btnCancelNoteModal.addEventListener('click', closeNoteModal);
+  if (dom.noteModalBackdrop) {
+    dom.noteModalBackdrop.addEventListener('click', (e) => {
+      if (e.target === dom.noteModalBackdrop) closeNoteModal();
+    });
+  }
+  if (dom.noteModalColorGroup) {
+    dom.noteModalColorGroup.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-modal-note-color]');
+      if (!btn) return;
+      setNoteModalColor(btn.dataset.modalNoteColor);
+    });
+  }
+  if (dom.btnDeleteNoteModal) {
+    dom.btnDeleteNoteModal.addEventListener('click', () => {
+      if (state.editingNoteId) handleDeleteNote(state.editingNoteId);
+    });
+  }
+  if (dom.btnConvertNoteToTask) {
+    dom.btnConvertNoteToTask.addEventListener('click', () => {
+      if (state.editingNoteId) handleConvertNoteToTask(state.editingNoteId);
+    });
+  }
+  if (dom.noteEntitySearch) {
+    dom.noteEntitySearch.addEventListener('focus', () => {
+      renderNoteEntityDropdown(dom.noteEntitySearch.value);
+    });
+    dom.noteEntitySearch.addEventListener('input', () => {
+      if (!dom.noteEntitySearch.value.trim()) {
+        dom.noteEntityCode.value = '';
+        dom.noteEntityHint.textContent = 'Sin entidad vinculada.';
+        dom.btnClearNoteEntity.hidden = true;
+      }
+      renderNoteEntityDropdown(dom.noteEntitySearch.value);
+    });
+  }
+  if (dom.noteEntityDropdown) {
+    dom.noteEntityDropdown.addEventListener('click', (e) => {
+      const opt = e.target.closest('[data-note-entity-opt]');
+      if (!opt) return;
+      setNoteModalEntity(opt.dataset.noteEntityOpt);
+      closeNoteEntityDropdown();
+    });
+  }
+  if (dom.btnClearNoteEntity) {
+    dom.btnClearNoteEntity.addEventListener('click', () => {
+      setNoteModalEntity('');
+      closeNoteEntityDropdown();
+      dom.noteEntitySearch.focus();
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (dom.noteEntityPicker && !dom.noteEntityPicker.contains(e.target)) {
+      closeNoteEntityDropdown();
+    }
+  });
+
+  // Atajos de teclado
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (!dom.confirmModalBackdrop.hidden) closeConfirmModal();
+      else if (dom.docPreviewBackdrop && !dom.docPreviewBackdrop.hidden) closeDocPreviewModal();
+      else if (dom.noteModalBackdrop && !dom.noteModalBackdrop.hidden) closeNoteModal();
+      else if (!dom.htmlExportModalBackdrop.hidden) closeHtmlExportModal();
+      else if (!dom.entityModalBackdrop.hidden) closeEntityModal();
+      else if (!dom.subtaskModalBackdrop.hidden) closeSubtaskModal();
+      else if (!dom.itemModalBackdrop.hidden) closeItemModal();
+      else if (!dom.profileModalBackdrop.hidden) closeProfileModal();
+      else if (!dom.memberDetailBackdrop.hidden) closeMemberDetailModal();
+      else closeMobileSidebar();
+      return;
+    }
+
+    const modalOpen =
+      (dom.docPreviewBackdrop && !dom.docPreviewBackdrop.hidden) ||
+      (dom.noteModalBackdrop && !dom.noteModalBackdrop.hidden) ||
+      !dom.htmlExportModalBackdrop.hidden ||
+      !dom.entityModalBackdrop.hidden ||
+      !dom.subtaskModalBackdrop.hidden ||
+      !dom.itemModalBackdrop.hidden ||
+      !dom.profileModalBackdrop.hidden ||
+      !dom.memberDetailBackdrop.hidden ||
+      !dom.confirmModalBackdrop.hidden;
+    const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    if (modalOpen || isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
+
+    if (e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      if (state.section === 'notas') openCreateNoteModal();
+      else openCreateModal();
+    } else if (e.key === '/' && ['tablero', 'tareas', 'incidencias'].includes(state.section)) {
+      e.preventDefault();
+      dom.searchInput.focus();
+    } else if (e.key === '/' && state.section === 'notas') {
+      e.preventDefault();
+      dom.noteSearchInput?.focus();
+    } else if (e.key === '/' && state.section === 'equipo') {
+      e.preventDefault();
+      dom.teamSearchInput.focus();
+    } else if (e.key === '/' && state.section === 'colaboradores') {
+      e.preventDefault();
+      dom.collabSearchInput.focus();
+    } else if (e.key === '/' && state.section === 'entidades') {
+      e.preventDefault();
+      dom.entitySearchInput.focus();
+    }
+  });
+
+  setupKanbanDropZones();
+}
+
+bindEvents();
+loadInitialData();
