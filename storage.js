@@ -723,6 +723,7 @@ function sortNotes(list) {
 }
 
 function formatSupabaseNotesError(error) {
+  console.error('[TAREAS_GT] Error Supabase (notes):', error);
   const code = error?.code ? `[${error.code}] ` : '';
   return `Supabase (notes): ${code}${error?.message || 'Error desconocido'}`;
 }
@@ -743,6 +744,7 @@ export async function getNotes() {
 export async function saveNote(noteData) {
   await requireAuth();
   const now = new Date().toISOString();
+  const isUpdate = Boolean(noteData && noteData.id);
   let resolvedEntityName = String(noteData.entityName || '').trim();
   const cleanEntityCode = String(noteData.entityCode || '').trim();
   if (cleanEntityCode && !resolvedEntityName) {
@@ -760,11 +762,12 @@ export async function saveNote(noteData) {
     updatedAt: now,
   });
 
-  const { data, error } = await supabase
-    .from('notes')
-    .upsert(mapNoteToDb(normalized))
-    .select()
-    .single();
+  const dbRow = mapNoteToDb(normalized);
+  const query = isUpdate
+    ? supabase.from('notes').update(dbRow).eq('id', normalized.id).select().single()
+    : supabase.from('notes').insert(dbRow).select().single();
+
+  const { data, error } = await query;
 
   if (error) throw new Error(formatSupabaseNotesError(error));
   return mapNoteFromDb(data);

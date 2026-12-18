@@ -755,12 +755,13 @@ function showToast(message, { variant = 'default' } = {}) {
   toast.className = `toast ${variant === 'error' ? 'toast--error' : ''}`;
   toast.textContent = message;
   dom.toastRegion.appendChild(toast);
+  const durationMs = variant === 'error' ? 6500 : 2800;
   window.setTimeout(() => {
     toast.style.opacity = '0';
     toast.style.transform = 'translateY(6px)';
     toast.style.transition = 'opacity 160ms ease, transform 160ms ease';
     window.setTimeout(() => toast.remove(), 170);
-  }, 2800);
+  }, durationMs);
 }
 
 function sortItems(items) {
