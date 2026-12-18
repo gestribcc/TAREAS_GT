@@ -1,7 +1,6 @@
 -- ============================================================================
--- TAREAS_GT v2.0 — Migración de tabla `notes` (Notas tipo Post-it) para Supabase
--- Ejecuta este script en el SQL Editor de tu panel de Supabase para activar
--- la sincronización en la nube de las notas Post-it entre todos los dispositivos.
+-- TAREAS_GT v2.0 — Migración y permisos de tabla `notes` (Post-it) para Supabase
+-- Ejecuta este script completo en el SQL Editor de tu panel de Supabase.
 -- ============================================================================
 
 create table if not exists public.notes (
@@ -23,12 +22,22 @@ create table if not exists public.notes (
 create index if not exists idx_notes_pinned_position
   on public.notes (pinned desc, position asc, updated_at desc);
 
+-- Permisos explícitos de tabla para el rol authenticated (y service_role)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.notes to authenticated;
+grant all on table public.notes to service_role;
+
+-- Row Level Security (RLS) permitiendo gestión completa a usuarios autenticados
 alter table public.notes enable row level security;
 
 drop policy if exists "Authenticated users can manage notes" on public.notes;
 create policy "Authenticated users can manage notes"
   on public.notes
+  as permissive
   for all
   to authenticated
   using (true)
   with check (true);
+
+-- Recargar caché de esquema de PostgREST
+notify pgrst, 'reload schema';

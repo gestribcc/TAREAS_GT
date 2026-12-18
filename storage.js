@@ -674,15 +674,22 @@ export const SUPABASE_NOTES_SQL = `create table if not exists public.notes (
 create index if not exists idx_notes_pinned_position
   on public.notes (pinned desc, position asc, updated_at desc);
 
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.notes to authenticated;
+grant all on table public.notes to service_role;
+
 alter table public.notes enable row level security;
 
 drop policy if exists "Authenticated users can manage notes" on public.notes;
 create policy "Authenticated users can manage notes"
   on public.notes
+  as permissive
   for all
   to authenticated
   using (true)
-  with check (true);`;
+  with check (true);
+
+notify pgrst, 'reload schema';`;
 
 function isMissingNotesTableError(error) {
   if (!error) return false;
@@ -695,6 +702,24 @@ function isMissingNotesTableError(error) {
     msg.includes('could not find the table') ||
     (msg.includes('notes') && (msg.includes('does not exist') || msg.includes('schema cache')))
   );
+}
+
+function isNotesPermissionError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    code === '42501' ||
+    msg.includes('permission denied') ||
+    msg.includes('row-level security')
+  );
+}
+
+function formatNotesError(error) {
+  if (isNotesPermissionError(error)) {
+    return 'Permisos insuficientes en la tabla `notes` de Supabase (RLS/GRANT). Ejecuta `supabase_notes.sql` en tu SQL Editor para conceder acceso a usuarios autenticados.';
+  }
+  return error?.message || 'Error al operar con la tabla notes en Supabase.';
 }
 
 function normalizeNote(raw = {}) {
@@ -796,11 +821,11 @@ export async function getNotes() {
     .order('updated_at', { ascending: false });
 
   if (error) {
-    if (isMissingNotesTableError(error)) {
+    if (isMissingNotesTableError(error) || isNotesPermissionError(error)) {
       notesStorageMode = 'local';
       return readLocalNotes();
     }
-    throw new Error(error.message);
+    throw new Error(formatNotesError(error));
   }
 
   notesStorageMode = 'supabase';
@@ -842,7 +867,7 @@ export async function saveNote(noteData) {
       return mapNoteFromDb(data);
     }
     if (error && !isMissingNotesTableError(error)) {
-      throw new Error(error.message);
+      throw new Error(formatNotesError(error));
     }
     notesStorageMode = 'local';
   }
@@ -864,7 +889,7 @@ export async function deleteNote(id) {
   if (notesStorageMode === 'supabase') {
     const { error } = await supabase.from('notes').delete().eq('id', id);
     if (!error) return { deleted: true, id };
-    if (!isMissingNotesTableError(error)) throw new Error(error.message);
+    if (!isMissingNotesTableError(error)) throw new Error(formatNotesError(error));
     notesStorageMode = 'local';
   }
 
@@ -887,7 +912,7 @@ export async function reorderNotes(orderedIds) {
     const rows = updated.filter((n) => posMap.has(n.id)).map(mapNoteToDb);
     const { error } = await supabase.from('notes').upsert(rows);
     if (!error) return sortNotes(updated);
-    if (!isMissingNotesTableError(error)) throw new Error(error.message);
+    if (!isMissingNotesTableError(error)) throw new Error(formatNotesError(error));
     notesStorageMode = 'local';
   }
 
@@ -905,13 +930,13 @@ export async function syncLocalNotesToSupabase() {
       notesStorageMode = 'local';
       throw new Error('La tabla `notes` todavía no existe en Supabase. Ejecuta primero el SQL en tu panel.');
     }
-    throw new Error(probeError.message);
+    throw new Error(formatNotesError(probeError));
   }
 
   notesStorageMode = 'supabase';
   if (localNotes.length > 0) {
     const { error: upsertErr } = await supabase.from('notes').upsert(localNotes.map(mapNoteToDb));
-    if (upsertErr) throw new Error(upsertErr.message);
+    if (upsertErr) throw new Error(formatNotesError(upsertErr));
     writeLocalNotes([]);
   }
   return getNotes();
