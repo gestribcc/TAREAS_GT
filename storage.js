@@ -183,6 +183,10 @@ const DEFAULT_ENTITIES = DEFAULT_ENTITIES_RAW.map(([code, name]) => ({
 let authPromise = null;
 let currentAuthEmail = '';
 
+export function getCurrentUserEmail() {
+  return currentAuthEmail;
+}
+
 function updateAuthUI(user) {
   const overlay = document.getElementById('supabaseAuthOverlay');
   const emailLabel = document.getElementById('authUserEmail');
@@ -911,6 +915,7 @@ export async function resetDemoData() {
 }
 
 export const storage = Object.freeze({
+  getCurrentUserEmail,
   getAll,
   create,
   update,

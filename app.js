@@ -123,6 +123,12 @@ const SECTION_META = Object.freeze({
     subtitle: 'Apuntes rápidos, recordatorios, llamadas y borradores que puedes fijar, colorear, reordenar o convertir en tarea.',
     ctaLabel: 'Nueva nota',
   },
+  calendario: {
+    eyebrow: 'EXPLORAR · PLANIFICACIÓN DE VENCIMIENTOS',
+    title: 'Calendario del equipo',
+    subtitle: 'Visualiza las tareas asignadas a cada miembro en su fecha fin, reprograma arrastrando o crea nuevas entregas.',
+    ctaLabel: 'Nueva tarea',
+  },
   equipo: {
     eyebrow: 'ORGANIZACIÓN · CARGA INDIVIDUAL',
     title: 'Fichas del equipo',
@@ -167,6 +173,8 @@ const AVATAR_PALETTE_LIGHT = [
   { bg: 'rgba(234, 88, 12, 0.14)', fg: '#c2410c' },
 ];
 
+const _nowCalInit = new Date();
+
 const state = {
   items: [],
   profiles: [],
@@ -205,6 +213,13 @@ const state = {
   quickNotePinned: false,
   editingNoteId: null,
   draggedNoteId: null,
+  calendarMember: null,
+  calendarYear: _nowCalInit.getFullYear(),
+  calendarMonth: _nowCalInit.getMonth(),
+  calendarStatusFilter: 'all',
+  calendarTypeFilter: 'all',
+  memberCalendarYear: _nowCalInit.getFullYear(),
+  memberCalendarMonth: _nowCalInit.getMonth(),
   teamSearch: '',
   teamFilterSection: 'all',
   teamFilterLevel: 'all',
@@ -245,6 +260,7 @@ const dom = {
   navCountTareas: $('navCountTareas'),
   navCountIncidencias: $('navCountIncidencias'),
   navCountNotas: $('navCountNotas'),
+  navCountCalendario: $('navCountCalendario'),
   navCountEquipo: $('navCountEquipo'),
   navCountColaboradores: $('navCountColaboradores'),
   navCountEntidades: $('navCountEntidades'),
@@ -263,6 +279,7 @@ const dom = {
   sectionResumen: $('sectionResumen'),
   sectionBoard: $('sectionBoard'),
   sectionNotas: $('sectionNotas'),
+  sectionCalendario: $('sectionCalendario'),
   sectionEquipo: $('sectionEquipo'),
   sectionColaboradores: $('sectionColaboradores'),
   sectionEntidades: $('sectionEntidades'),
@@ -497,6 +514,15 @@ const dom = {
   btnCancelProfileModal: $('btnCancelProfileModal'),
   btnDeleteProfile: $('btnDeleteProfile'),
 
+  // Sección Calendario
+  calendarMemberSelect: $('calendarMemberSelect'),
+  btnCalendarMyTasks: $('btnCalendarMyTasks'),
+  calendarStatusSwitch: $('calendarStatusSwitch'),
+  calendarTypeFilter: $('calendarTypeFilter'),
+  btnExportCalendarIcs: $('btnExportCalendarIcs'),
+  calendarKpisStrip: $('calendarKpisStrip'),
+  calendarBoardContainer: $('calendarBoardContainer'),
+
   // Modal Ficha Detallada Miembro
   memberDetailBackdrop: $('memberDetailBackdrop'),
   memberDetailAvatar: $('memberDetailAvatar'),
@@ -510,6 +536,7 @@ const dom = {
   memberDetailList: $('memberDetailList'),
   btnMemberViewList: $('btnMemberViewList'),
   btnMemberViewKanban: $('btnMemberViewKanban'),
+  btnMemberViewCalendar: $('btnMemberViewCalendar'),
   btnCloseMemberDetail: $('btnCloseMemberDetail'),
   btnDoneMemberDetail: $('btnDoneMemberDetail'),
   btnAssignToMemberDetail: $('btnAssignToMemberDetail'),
@@ -894,6 +921,7 @@ function setActiveSection(sectionKey) {
   const isBoardSection = ['tablero', 'tareas', 'incidencias'].includes(sectionKey);
   dom.sectionBoard.hidden = !isBoardSection;
   if (dom.sectionNotas) dom.sectionNotas.hidden = sectionKey !== 'notas';
+  if (dom.sectionCalendario) dom.sectionCalendario.hidden = sectionKey !== 'calendario';
   dom.sectionEquipo.hidden = sectionKey !== 'equipo';
   dom.sectionColaboradores.hidden = sectionKey !== 'colaboradores';
   dom.sectionEntidades.hidden = sectionKey !== 'entidades';
@@ -923,6 +951,13 @@ function updateSidebarCounts() {
     (i) => i.type === 'incidencia' && i.priority === 'critica' && i.status !== 'resuelto'
   ).length;
   const activeNotesCount = state.notes.filter((n) => !n.archived).length;
+  const myMemberName = resolveLoggedInMemberName();
+  const calDatedOpenCount = state.items.filter(
+    (i) =>
+      i.dueDate &&
+      i.status !== 'resuelto' &&
+      (!myMemberName || String(i.assignee || '').toLowerCase() === myMemberName.toLowerCase())
+  ).length;
   const profiles = getCombinedProfiles();
   const externalCount = profiles.filter((p) => p.kind === 'colaborador').length;
 
@@ -931,6 +966,7 @@ function updateSidebarCounts() {
   dom.navCountIncidencias.textContent = String(openBugs);
   dom.navCountIncidencias.classList.toggle('has-alert', critOpen > 0);
   if (dom.navCountNotas) dom.navCountNotas.textContent = String(activeNotesCount);
+  if (dom.navCountCalendario) dom.navCountCalendario.textContent = String(calDatedOpenCount);
   dom.navCountEquipo.textContent = String(profiles.length);
   dom.navCountColaboradores.textContent = String(externalCount);
   if (dom.navCountEntidades) dom.navCountEntidades.textContent = String(state.entities.length);
@@ -1619,9 +1655,14 @@ function renderTeamSheets() {
         <button type="button" class="btn btn--emerald-ghost btn--sm" data-assign-member="${escapeHtml(profile.name)}">
           + Asignar tarea
         </button>
-        <button type="button" class="btn btn--ghost btn--sm" data-open-member="${escapeHtml(profile.name)}">
-          Ver ficha individual →
-        </button>
+        <div class="member-sheet__footer-links">
+          <button type="button" class="btn btn--secondary btn--sm" data-open-member-calendar="${escapeHtml(profile.name)}" title="Abrir calendario de tareas asignadas">
+            📅 Calendario
+          </button>
+          <button type="button" class="btn btn--ghost btn--sm" data-open-member="${escapeHtml(profile.name)}">
+            Ver ficha →
+          </button>
+        </div>
       </footer>
     `;
 
@@ -2842,6 +2883,432 @@ async function handleNoteReorder(sourceId, targetId) {
 }
 
 /* ==========================================================================
+   SECCIÓN CALENDARIO (Tareas por fecha fin para cada miembro del equipo)
+   ========================================================================== */
+
+const CALENDAR_MONTH_NAMES_ES = Object.freeze([
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+]);
+
+const CALENDAR_WEEKDAYS_ES = Object.freeze(['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']);
+
+function formatLocalIsoDate(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function resolveLoggedInMemberName() {
+  const email = String(storage.getCurrentUserEmail?.() || '').trim().toLowerCase();
+  if (!email) return null;
+  const profiles = getCombinedProfiles();
+  const match = profiles.find((p) => String(p.email || '').trim().toLowerCase() === email);
+  return match ? match.name : null;
+}
+
+function ensureCalendarMemberSelection() {
+  const profiles = getCombinedProfiles();
+  const names = profiles.map((p) => p.name);
+  if (state.calendarMember && (state.calendarMember === 'all' || names.includes(state.calendarMember))) {
+    return state.calendarMember;
+  }
+  const myName = resolveLoggedInMemberName();
+  if (myName && names.includes(myName)) {
+    state.calendarMember = myName;
+  } else if (names.length > 0) {
+    state.calendarMember = names[0];
+  } else {
+    state.calendarMember = 'all';
+  }
+  return state.calendarMember;
+}
+
+function shiftCalendarMonth(scope, delta) {
+  const isMember = scope === 'member';
+  const curY = isMember ? state.memberCalendarYear : state.calendarYear;
+  const curM = isMember ? state.memberCalendarMonth : state.calendarMonth;
+  const next = new Date(curY, curM + delta, 1);
+  if (isMember) {
+    state.memberCalendarYear = next.getFullYear();
+    state.memberCalendarMonth = next.getMonth();
+    if (state.memberDetailName) renderMemberDetailModalContent(state.memberDetailName);
+  } else {
+    state.calendarYear = next.getFullYear();
+    state.calendarMonth = next.getMonth();
+    renderCalendarSection();
+  }
+}
+
+function jumpCalendarToToday(scope) {
+  const now = new Date();
+  if (scope === 'member') {
+    state.memberCalendarYear = now.getFullYear();
+    state.memberCalendarMonth = now.getMonth();
+    if (state.memberDetailName) renderMemberDetailModalContent(state.memberDetailName);
+  } else {
+    state.calendarYear = now.getFullYear();
+    state.calendarMonth = now.getMonth();
+    renderCalendarSection();
+  }
+}
+
+async function handleDueDateChange(itemId, newDueDate) {
+  const existing = state.items.find((i) => i.id === itemId);
+  if (!existing || existing.dueDate === newDueDate) return;
+  try {
+    const updated = await storage.update(itemId, { dueDate: newDueDate });
+    state.items = state.items.map((item) => (item.id === itemId ? updated : item));
+    renderAll();
+    showToast(`${updated.code} reprogramada al ${formatShortDateEs(newDueDate)}`);
+  } catch (error) {
+    showToast(error.message || 'No se pudo actualizar la fecha fin en Supabase.', { variant: 'error' });
+    renderAll();
+  }
+}
+
+function escapeIcsText(value) {
+  return String(value || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+}
+
+function exportCalendarToIcs(items, label = 'equipo') {
+  const dated = items.filter((i) => /^\d{4}-\d{2}-\d{2}$/.test(String(i.dueDate || '')));
+  if (dated.length === 0) {
+    showToast('No hay tareas con fecha fin para exportar en este filtro.', { variant: 'error' });
+    return;
+  }
+
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//TAREAS_GT//Calendario Gestion Tributaria//ES',
+    'CALSCALE:GREGORIAN',
+    `X-WR-CALNAME:${escapeIcsText(`TAREAS_GT - ${label}`)}`,
+  ];
+
+  for (const item of dated) {
+    const startDigits = item.dueDate.replace(/-/g, '');
+    const [yy, mm, dd] = item.dueDate.split('-').map((n) => parseInt(n, 10));
+    const endDate = new Date(yy, mm - 1, dd + 1);
+    const endDigits = formatLocalIsoDate(endDate).replace(/-/g, '');
+    const statusLabel = STATUS_CONFIG[item.status]?.label || item.status;
+    const prioLabel = PRIORITY_CONFIG[item.priority]?.label || item.priority;
+    const entityLine = item.entityCode ? `\nEntidad: ${item.entityCode} - ${item.entityName || ''}` : '';
+    const desc = `${item.description || 'Sin descripción'}\n\nCódigo: ${item.code}\nResponsable: ${item.assignee || 'Sin asignar'}\nEstado: ${statusLabel}\nPrioridad: ${prioLabel}${entityLine}`;
+
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${escapeIcsText(item.id)}@tareas-gt`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${startDigits}`,
+      `DTEND;VALUE=DATE:${endDigits}`,
+      `SUMMARY:${escapeIcsText(`[${item.code}] ${item.title}`)}`,
+      `DESCRIPTION:${escapeIcsText(desc)}`,
+      'END:VEVENT'
+    );
+  }
+
+  lines.push('END:VCALENDAR');
+
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const slug = normalizeSearchText(label).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'equipo';
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `calendario-${slug}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast(`Calendario exportado (${dated.length} ${dated.length === 1 ? 'tarea' : 'tareas'})`);
+}
+
+function buildMonthlyCalendarHtml({ year, month, items, assigneeName = null, scope = 'main' }) {
+  const todayIso = getTodayIso();
+  const firstOfMonth = new Date(year, month, 1);
+  // Lunes = 0 ... Domingo = 6
+  const startOffset = (firstOfMonth.getDay() + 6) % 7;
+  const gridStart = new Date(year, month, 1 - startOffset);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+
+  const itemsByDate = new Map();
+  const undatedItems = [];
+  for (const item of items) {
+    const d = String(item.dueDate || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      if (!itemsByDate.has(d)) itemsByDate.set(d, []);
+      itemsByDate.get(d).push(item);
+    } else {
+      undatedItems.push(item);
+    }
+  }
+
+  // Ordenar tareas dentro de cada día: abiertas primero, luego mayor prioridad
+  for (const list of itemsByDate.values()) {
+    list.sort((a, b) => {
+      const aDone = a.status === 'resuelto' ? 1 : 0;
+      const bDone = b.status === 'resuelto' ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      return (PRIORITY_CONFIG[b.priority]?.weight || 0) - (PRIORITY_CONFIG[a.priority]?.weight || 0);
+    });
+  }
+
+  const showAssigneeBadge = !assigneeName || assigneeName === 'all';
+  const defaultAddAssignee = assigneeName && assigneeName !== 'all' ? assigneeName : '';
+  const monthLabel = `${CALENDAR_MONTH_NAMES_ES[month]} ${year}`;
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+  const monthCount = items.filter((i) => String(i.dueDate || '').startsWith(monthPrefix)).length;
+
+  let cellsHtml = '';
+  for (let i = 0; i < totalCells; i += 1) {
+    const cellDate = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+    const iso = formatLocalIsoDate(cellDate);
+    const isOutside = cellDate.getMonth() !== month;
+    const isToday = iso === todayIso;
+    const isWeekend = cellDate.getDay() === 0 || cellDate.getDay() === 6;
+    const dayItems = itemsByDate.get(iso) || [];
+
+    const pillsHtml = dayItems
+      .map((item) => {
+        const overdue = isOverdue(item);
+        const resolved = item.status === 'resuelto';
+        const statusLabel = STATUS_CONFIG[item.status]?.label || item.status;
+        const prioLabel = PRIORITY_CONFIG[item.priority]?.label || item.priority;
+        const entitySuffix = item.entityCode ? ` · Entidad: ${item.entityCode} ${item.entityName || ''}` : '';
+        const tooltip = `${item.code} · ${item.title} (${statusLabel} · Prioridad ${prioLabel}${item.assignee ? ` · ${item.assignee}` : ''}${entitySuffix})`;
+        const initials = showAssigneeBadge && item.assignee
+          ? `<span class="cal-pill__assignee" title="${escapeHtml(item.assignee)}">${escapeHtml(getInitials(item.assignee))}</span>`
+          : '';
+        return `
+          <button
+            type="button"
+            class="cal-task-pill cal-task-pill--prio-${escapeHtml(item.priority || 'media')}${overdue ? ' is-overdue' : ''}${resolved ? ' is-resolved' : ''}"
+            draggable="true"
+            data-cal-item-id="${escapeHtml(item.id)}"
+            data-action="edit"
+            data-id="${escapeHtml(item.id)}"
+            title="${escapeHtml(tooltip)}"
+          >
+            <span class="cal-task-pill__top">
+              <span class="status-dot status-dot--${escapeHtml(item.status)}"></span>
+              <span class="cal-task-pill__code">${escapeHtml(item.code)}</span>
+              ${initials}
+            </span>
+            <span class="cal-task-pill__title">${escapeHtml(item.title)}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    cellsHtml += `
+      <div
+        class="cal-day${isOutside ? ' is-outside' : ''}${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}"
+        data-cal-drop-date="${iso}"
+        data-cal-scope="${scope}"
+      >
+        <div class="cal-day__head">
+          <span class="cal-day__num">${cellDate.getDate()}</span>
+          ${isToday ? '<span class="cal-day__today-tag">Hoy</span>' : ''}
+          <button
+            type="button"
+            class="cal-day__add-btn"
+            data-cal-add-date="${iso}"
+            data-cal-add-assignee="${escapeHtml(defaultAddAssignee)}"
+            title="Añadir tarea con fecha fin ${iso}"
+            aria-label="Añadir tarea con fecha fin ${iso}"
+          >+</button>
+        </div>
+        <div class="cal-day__items">${pillsHtml}</div>
+      </div>
+    `;
+  }
+
+  const undatedHtml =
+    undatedItems.length > 0
+      ? `
+        <div class="cal-undated">
+          <div class="cal-undated__head">
+            <span class="cal-undated__title">Tareas sin fecha fin (${undatedItems.length})</span>
+            <span class="cal-undated__hint">Arrastra cualquiera sobre un día del calendario para asignarle fecha fin en Supabase.</span>
+          </div>
+          <div class="cal-undated__list">
+            ${undatedItems
+              .map(
+                (item) => `
+                  <button
+                    type="button"
+                    class="cal-task-pill cal-task-pill--undated cal-task-pill--prio-${escapeHtml(item.priority || 'media')}${item.status === 'resuelto' ? ' is-resolved' : ''}"
+                    draggable="true"
+                    data-cal-item-id="${escapeHtml(item.id)}"
+                    data-action="edit"
+                    data-id="${escapeHtml(item.id)}"
+                    title="Haz clic para editar o arrastra sobre un día del calendario"
+                  >
+                    <span class="status-dot status-dot--${escapeHtml(item.status)}"></span>
+                    <span class="cal-task-pill__code">${escapeHtml(item.code)}</span>
+                    <span class="cal-task-pill__title">${escapeHtml(item.title)}</span>
+                  </button>
+                `
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+  const exportMemberBtn =
+    scope === 'member'
+      ? `<button type="button" class="btn btn--secondary btn--xs" data-cal-export-member="${escapeHtml(assigneeName || '')}" title="Descargar .ics de este miembro">↓ .ics</button>`
+      : '';
+
+  return `
+    <div class="cal-shell" data-cal-root="${scope}">
+      <div class="cal-header">
+        <div class="cal-header__nav">
+          <button type="button" class="icon-btn" data-cal-nav="prev" data-cal-scope="${scope}" title="Mes anterior" aria-label="Mes anterior">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <h3 class="cal-header__month">${escapeHtml(monthLabel)}</h3>
+          <button type="button" class="icon-btn" data-cal-nav="next" data-cal-scope="${scope}" title="Mes siguiente" aria-label="Mes siguiente">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+          <button type="button" class="btn btn--secondary btn--xs" data-cal-nav="today" data-cal-scope="${scope}">Hoy</button>
+          <span class="cal-header__badge">${monthCount} ${monthCount === 1 ? 'vencimiento' : 'vencimientos'} este mes</span>
+        </div>
+        <div class="cal-header__legend">
+          <span class="cal-legend-item"><span class="status-dot status-dot--pendiente"></span>Pendiente</span>
+          <span class="cal-legend-item"><span class="status-dot status-dot--en_progreso"></span>En curso</span>
+          <span class="cal-legend-item"><span class="status-dot status-dot--en_revision"></span>Revisión</span>
+          <span class="cal-legend-item"><span class="status-dot status-dot--resuelto"></span>Resuelto</span>
+          <span class="cal-legend-item cal-legend-item--overdue">Vencida</span>
+          ${exportMemberBtn}
+        </div>
+      </div>
+
+      <div class="cal-weekdays" aria-hidden="true">
+        ${CALENDAR_WEEKDAYS_ES.map((d) => `<div class="cal-weekday">${d}</div>`).join('')}
+      </div>
+
+      <div class="cal-grid">
+        ${cellsHtml}
+      </div>
+
+      ${undatedHtml}
+    </div>
+  `;
+}
+
+function getCalendarScopedItems() {
+  const member = ensureCalendarMemberSelection();
+  return state.items.filter((item) => {
+    if (member && member !== 'all') {
+      if (String(item.assignee || '').toLowerCase() !== member.toLowerCase()) return false;
+    }
+    if (state.calendarTypeFilter !== 'all' && item.type !== state.calendarTypeFilter) {
+      return false;
+    }
+    if (state.calendarStatusFilter === 'open' && item.status === 'resuelto') return false;
+    if (state.calendarStatusFilter === 'resuelto' && item.status !== 'resuelto') return false;
+    if (state.calendarStatusFilter === 'overdue' && !isOverdue(item)) return false;
+    return true;
+  });
+}
+
+function renderCalendarSection() {
+  if (!dom.sectionCalendario) return;
+
+  const profiles = getCombinedProfiles();
+  const selectedMember = ensureCalendarMemberSelection();
+  const myName = resolveLoggedInMemberName();
+
+  if (dom.calendarMemberSelect) {
+    const options = [
+      '<option value="all">Todo el equipo (vista conjunta)</option>',
+      ...profiles.map((p) => {
+        const isMe = myName && p.name.toLowerCase() === myName.toLowerCase();
+        const rolePart = p.sectionUnit ? ` · ${p.sectionUnit}` : p.role ? ` · ${p.role}` : '';
+        return `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}${isMe ? ' (Tú)' : ''}${escapeHtml(rolePart)}</option>`;
+      }),
+    ];
+    dom.calendarMemberSelect.innerHTML = options.join('');
+    dom.calendarMemberSelect.value = selectedMember;
+  }
+
+  if (dom.btnCalendarMyTasks) {
+    dom.btnCalendarMyTasks.hidden = !myName || selectedMember === myName;
+  }
+
+  const allMemberItems = state.items.filter(
+    (item) =>
+      selectedMember === 'all' ||
+      String(item.assignee || '').toLowerCase() === String(selectedMember || '').toLowerCase()
+  );
+  const datedTotal = allMemberItems.filter((i) => /^\d{4}-\d{2}-\d{2}$/.test(String(i.dueDate || ''))).length;
+  const openCount = allMemberItems.filter((i) => i.status !== 'resuelto').length;
+  const overdueCount = allMemberItems.filter((i) => isOverdue(i)).length;
+  const resolvedCount = allMemberItems.filter((i) => i.status === 'resuelto').length;
+  const undatedCount = allMemberItems.length - datedTotal;
+
+  if (dom.calendarKpisStrip) {
+    const whoLabel = selectedMember === 'all' ? 'Todo el equipo' : selectedMember;
+    dom.calendarKpisStrip.innerHTML = `
+      <div class="cal-kpi">
+        <span class="cal-kpi__label">Mostrando</span>
+        <strong class="cal-kpi__val">${escapeHtml(whoLabel)}</strong>
+      </div>
+      <div class="cal-kpi">
+        <span class="cal-kpi__label">Con fecha fin</span>
+        <strong class="cal-kpi__val">${datedTotal}</strong>
+      </div>
+      <div class="cal-kpi">
+        <span class="cal-kpi__label">Abiertas</span>
+        <strong class="cal-kpi__val">${openCount}</strong>
+      </div>
+      <div class="cal-kpi">
+        <span class="cal-kpi__label">Vencidas</span>
+        <strong class="cal-kpi__val${overdueCount > 0 ? ' cal-kpi__val--danger' : ''}">${overdueCount}</strong>
+      </div>
+      <div class="cal-kpi">
+        <span class="cal-kpi__label">Resueltas</span>
+        <strong class="cal-kpi__val cal-kpi__val--emerald">${resolvedCount}</strong>
+      </div>
+      <div class="cal-kpi">
+        <span class="cal-kpi__label">Sin fecha</span>
+        <strong class="cal-kpi__val">${undatedCount}</strong>
+      </div>
+    `;
+  }
+
+  const filteredItems = getCalendarScopedItems();
+  if (dom.calendarBoardContainer) {
+    dom.calendarBoardContainer.innerHTML = buildMonthlyCalendarHtml({
+      year: state.calendarYear,
+      month: state.calendarMonth,
+      items: filteredItems,
+      assigneeName: selectedMember,
+      scope: 'main',
+    });
+  }
+}
+
+/* ==========================================================================
    SECCIÓN CONFIGURACIÓN
    ========================================================================== */
 
@@ -2884,6 +3351,8 @@ function renderAll() {
     }
   } else if (state.section === 'notas') {
     renderNotesSection();
+  } else if (state.section === 'calendario') {
+    renderCalendarSection();
   } else if (state.section === 'equipo') {
     renderTeamSheets();
   } else if (state.section === 'colaboradores') {
@@ -3157,6 +3626,7 @@ async function buildStandaloneHtmlBundle() {
     'sectionResumen',
     'sectionBoard',
     'sectionNotas',
+    'sectionCalendario',
     'sectionEquipo',
     'sectionColaboradores',
     'sectionEntidades',
@@ -3187,6 +3657,8 @@ async function buildStandaloneHtmlBundle() {
     'entitiesTableBody',
     'notesPinnedGrid',
     'notesGrid',
+    'calendarKpisStrip',
+    'calendarBoardContainer',
     'orgHierarchyBanner',
     'modalAttachmentsList',
     'docPreviewBody',
@@ -3853,6 +4325,7 @@ function openCreateModal({
   defaultEntityCode = null,
   defaultTitle = '',
   defaultDescription = '',
+  defaultDueDate = null,
 } = {}) {
   state.editingId = null;
   state.draftSubtasks = [];
@@ -3872,7 +4345,7 @@ function openCreateModal({
   dom.typeIncidencia.checked = resolvedType === 'incidencia';
   dom.itemPriority.value = resolvedType === 'incidencia' ? 'alta' : 'media';
   dom.itemStatus.value = defaultStatus;
-  dom.itemDueDate.value = getDefaultDueDateIso(7);
+  dom.itemDueDate.value = defaultDueDate || getDefaultDueDateIso(7);
   dom.inlineMemberBox.hidden = true;
   dom.inlineMemberInput.value = '';
   closeItemEntityDropdown();
@@ -4154,7 +4627,15 @@ function renderMemberDetailModalContent(memberName) {
     return true;
   });
 
-  if (state.memberDetailView === 'kanban') {
+  if (state.memberDetailView === 'calendar') {
+    dom.memberDetailList.innerHTML = buildMonthlyCalendarHtml({
+      year: state.memberCalendarYear,
+      month: state.memberCalendarMonth,
+      items: visibleItems,
+      assigneeName: profile.name,
+      scope: 'member',
+    });
+  } else if (state.memberDetailView === 'kanban') {
     const statuses = Object.keys(STATUS_CONFIG);
     dom.memberDetailList.innerHTML = `
       <div class="member-kanban-board">
@@ -4271,20 +4752,29 @@ function renderMemberDetailModalContent(memberName) {
 }
 
 function updateMemberDetailViewButtons() {
-  const isList = state.memberDetailView !== 'kanban';
+  const mode = ['list', 'kanban', 'calendar'].includes(state.memberDetailView)
+    ? state.memberDetailView
+    : 'list';
   if (dom.btnMemberViewList) {
-    dom.btnMemberViewList.classList.toggle('is-active', isList);
-    dom.btnMemberViewList.setAttribute('aria-pressed', String(isList));
+    dom.btnMemberViewList.classList.toggle('is-active', mode === 'list');
+    dom.btnMemberViewList.setAttribute('aria-pressed', String(mode === 'list'));
   }
   if (dom.btnMemberViewKanban) {
-    dom.btnMemberViewKanban.classList.toggle('is-active', !isList);
-    dom.btnMemberViewKanban.setAttribute('aria-pressed', String(!isList));
+    dom.btnMemberViewKanban.classList.toggle('is-active', mode === 'kanban');
+    dom.btnMemberViewKanban.setAttribute('aria-pressed', String(mode === 'kanban'));
+  }
+  if (dom.btnMemberViewCalendar) {
+    dom.btnMemberViewCalendar.classList.toggle('is-active', mode === 'calendar');
+    dom.btnMemberViewCalendar.setAttribute('aria-pressed', String(mode === 'calendar'));
   }
 }
 
-function openMemberDetailModal(memberName) {
+function openMemberDetailModal(memberName, initialView = null) {
   state.memberDetailName = memberName;
   state.memberDetailTaskFilter = 'all';
+  if (initialView && ['list', 'kanban', 'calendar'].includes(initialView)) {
+    state.memberDetailView = initialView;
+  }
   document
     .querySelectorAll('[data-member-task-filter]')
     .forEach((b) => b.classList.toggle('is-active', b.dataset.memberTaskFilter === 'all'));
@@ -4614,20 +5104,27 @@ function bindEvents() {
   });
   dom.btnAddProfileFromCollab.addEventListener('click', () => openProfileModal(null, 'colaborador'));
 
-  // Delegación global para interacciones en tarjetas, tablas, fichas y modal de detalle
+  // Delegación global para interacciones en tarjetas, tablas, fichas, calendario y modal de detalle
   const interactiveContainers = [
     dom.kanbanBoard,
     dom.listView,
     dom.memberSheetsGrid,
     dom.collabList,
     dom.memberDetailList,
-  ];
+    dom.calendarBoardContainer,
+  ].filter(Boolean);
 
   interactiveContainers.forEach((container) => {
     container.addEventListener('click', (event) => {
       const quickAdd = event.target.closest('[data-quick-add]');
       if (quickAdd) {
         openCreateModal({ defaultStatus: quickAdd.dataset.quickAdd });
+        return;
+      }
+
+      const openMemberCal = event.target.closest('[data-open-member-calendar]');
+      if (openMemberCal) {
+        openMemberDetailModal(openMemberCal.dataset.openMemberCalendar, 'calendar');
         return;
       }
 
@@ -4729,6 +5226,8 @@ function bindEvents() {
   dom.btnNewItem.addEventListener('click', () => {
     if (state.section === 'notas') {
       openCreateNoteModal();
+    } else if (state.section === 'calendario' && state.calendarMember && state.calendarMember !== 'all') {
+      openCreateModal({ defaultAssignee: state.calendarMember });
     } else {
       openCreateModal();
     }
@@ -5083,9 +5582,131 @@ function bindEvents() {
 
   document.querySelectorAll('[data-member-view]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.memberDetailView = btn.dataset.memberView === 'kanban' ? 'kanban' : 'list';
+      const nextView = btn.dataset.memberView;
+      state.memberDetailView = ['list', 'kanban', 'calendar'].includes(nextView) ? nextView : 'list';
       updateMemberDetailViewButtons();
       if (state.memberDetailName) renderMemberDetailModalContent(state.memberDetailName);
+    });
+  });
+
+  // ========================================================================
+  // Eventos Sección Calendario y Calendario Individual en Ficha
+  // ========================================================================
+  if (dom.calendarMemberSelect) {
+    dom.calendarMemberSelect.addEventListener('change', () => {
+      state.calendarMember = dom.calendarMemberSelect.value;
+      renderCalendarSection();
+    });
+  }
+  if (dom.btnCalendarMyTasks) {
+    dom.btnCalendarMyTasks.addEventListener('click', () => {
+      const myName = resolveLoggedInMemberName();
+      if (myName) {
+        state.calendarMember = myName;
+        renderCalendarSection();
+      }
+    });
+  }
+  if (dom.calendarStatusSwitch) {
+    dom.calendarStatusSwitch.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cal-status]');
+      if (!btn) return;
+      state.calendarStatusFilter = btn.dataset.calStatus;
+      dom.calendarStatusSwitch.querySelectorAll('[data-cal-status]').forEach((b) => {
+        b.classList.toggle('is-active', b.dataset.calStatus === state.calendarStatusFilter);
+      });
+      renderCalendarSection();
+    });
+  }
+  if (dom.calendarTypeFilter) {
+    dom.calendarTypeFilter.addEventListener('change', () => {
+      state.calendarTypeFilter = dom.calendarTypeFilter.value;
+      renderCalendarSection();
+    });
+  }
+  if (dom.btnExportCalendarIcs) {
+    dom.btnExportCalendarIcs.addEventListener('click', () => {
+      const member = ensureCalendarMemberSelection();
+      const label = member === 'all' ? 'equipo' : member;
+      exportCalendarToIcs(getCalendarScopedItems(), label);
+    });
+  }
+
+  // Navegación, alta rápida por fecha, exportación y Drag & Drop de vencimientos en Supabase
+  [dom.calendarBoardContainer, dom.memberDetailList].filter(Boolean).forEach((calHost) => {
+    calHost.addEventListener('click', (event) => {
+      const navBtn = event.target.closest('[data-cal-nav]');
+      if (navBtn) {
+        const scope = navBtn.dataset.calScope || 'main';
+        const dir = navBtn.dataset.calNav;
+        if (dir === 'prev') shiftCalendarMonth(scope, -1);
+        else if (dir === 'next') shiftCalendarMonth(scope, 1);
+        else if (dir === 'today') jumpCalendarToToday(scope);
+        return;
+      }
+
+      const addDateBtn = event.target.closest('[data-cal-add-date]');
+      if (addDateBtn) {
+        const dateIso = addDateBtn.dataset.calAddDate;
+        const assignee = addDateBtn.dataset.calAddAssignee || null;
+        openCreateModal({ defaultAssignee: assignee, defaultDueDate: dateIso });
+        return;
+      }
+
+      const exportMemberBtn = event.target.closest('[data-cal-export-member]');
+      if (exportMemberBtn) {
+        const name = exportMemberBtn.dataset.calExportMember || state.memberDetailName || 'miembro';
+        const memberItems = state.items.filter(
+          (i) => String(i.assignee || '').toLowerCase() === String(name).toLowerCase()
+        );
+        exportCalendarToIcs(memberItems, name);
+      }
+    });
+
+    calHost.addEventListener('dragstart', (event) => {
+      const pill = event.target.closest('.cal-task-pill[data-cal-item-id]');
+      if (!pill) return;
+      state.draggedItemId = pill.dataset.calItemId;
+      pill.classList.add('is-dragging');
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', pill.dataset.calItemId);
+      }
+    });
+
+    calHost.addEventListener('dragend', (event) => {
+      const pill = event.target.closest('.cal-task-pill[data-cal-item-id]');
+      if (pill) pill.classList.remove('is-dragging');
+      calHost.querySelectorAll('.cal-day.is-drag-over').forEach((cell) => cell.classList.remove('is-drag-over'));
+      state.draggedItemId = null;
+    });
+
+    calHost.addEventListener('dragover', (event) => {
+      const dayCell = event.target.closest('.cal-day[data-cal-drop-date]');
+      if (!dayCell || !state.draggedItemId) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      dayCell.classList.add('is-drag-over');
+    });
+
+    calHost.addEventListener('dragleave', (event) => {
+      const dayCell = event.target.closest('.cal-day[data-cal-drop-date]');
+      if (!dayCell) return;
+      if (!dayCell.contains(event.relatedTarget)) {
+        dayCell.classList.remove('is-drag-over');
+      }
+    });
+
+    calHost.addEventListener('drop', async (event) => {
+      const dayCell = event.target.closest('.cal-day[data-cal-drop-date]');
+      if (!dayCell) return;
+      event.preventDefault();
+      dayCell.classList.remove('is-drag-over');
+      const targetDate = dayCell.dataset.calDropDate;
+      const droppedId = event.dataTransfer?.getData('text/plain') || state.draggedItemId;
+      state.draggedItemId = null;
+      if (!droppedId || !targetDate) return;
+      await handleDueDateChange(droppedId, targetDate);
     });
   });
 

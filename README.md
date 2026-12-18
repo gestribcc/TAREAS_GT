@@ -10,17 +10,22 @@ Aplicación web estática (*zero-build*, HTML5 + CSS Vanilla + ES Modules) con *
   - **Organización avanzada**: fijar notas arriba (`Fijadas` / `Otras notas`), cambio rápido de color desde la propia tarjeta, duplicar, archivar/restaurar, búsqueda instantánea sin distinción de tildes (`/`), filtros por estado, etiqueta y color, y **reordenación por arrastrar y soltar (Drag & Drop)**.
   - **Integración con el flujo tributario**: vinculación opcional de cada nota a cualquiera de las **316 entidades delegantes** y acción **`→ Tarea`** para convertir cualquier Post-it en una tarea formal pre-rellenada con un solo clic.
   - **Persistencia 100% en Supabase**: todas las notas se leen y guardan directamente en la tabla `public.notes` de tu base de datos de Supabase (igual que `items`, `profiles`, `entities` y `settings`).
+- **Calendario individual de tareas por fecha fin (`Calendario` y Ficha del miembro)**:
+  - **Nueva pestaña lateral `Calendario`**: detecta automáticamente al miembro conectado (por su correo de sesión en Supabase) para abrir su calendario personal, con selector para consultar el calendario de cualquier compañero o la vista conjunta del equipo.
+  - **Acceso directo desde `Equipo`**: cada tarjeta de miembro incluye un botón **📅 Calendario** y su ficha individual incorpora la vista **Calendario** junto a *Lista* y *Kanban*.
+  - **Interactivo y sincronizado con Supabase**: muestra cada tarea en su fecha fin (`due_date`), permite **reprogramar arrastrando** una tarea a otro día (incluidas tareas sin fecha fin) guardando el cambio directamente en `public.items` en Supabase, añadir nuevas tareas desde cualquier día (`+`) y exportar a **`.ics`** (Outlook / Google Calendar).
 
 ## Estructura del proyecto
 
 ```text
 TAREAS_GT/
-├── index.html          # Shell principal con sidebar (Resumen, Tablero, Tareas, Incidencias, Notas, Equipo, Colaboradores, Entidades, Configuración)
-├── styles.css          # Sistema de diseño multi-tema por variables CSS + estilos Post-it adaptativos
-├── storage.js          # Capa de persistencia asíncrona en Supabase (items, profiles, entities, notes, settings y Storage attachments)
-├── app.js              # Controlador UI (dashboard analítico, Kanban/Lista, Post-its, fichas, subtareas y visor de adjuntos)
-├── supabase_notes.sql  # Script SQL para crear la tabla `public.notes`, sus permisos GRANT y políticas RLS en Supabase
-└── README.md           # Documentación del proyecto
+├── index.html                  # Shell principal con sidebar (Resumen, Tablero, Tareas, Incidencias, Notas, Calendario, Equipo, Colaboradores, Entidades, Configuración)
+├── styles.css                  # Sistema de diseño multi-tema por variables CSS + estilos Post-it y Calendario
+├── storage.js                  # Capa de persistencia asíncrona en Supabase (items, profiles, entities, notes, settings y Storage attachments)
+├── app.js                      # Controlador UI (dashboard analítico, Kanban/Lista, Post-its, Calendario, fichas, subtareas y visor de adjuntos)
+├── supabase_notes.sql          # Script SQL para crear la tabla `public.notes`, sus permisos GRANT y políticas RLS en Supabase
+├── supabase_calendar_index.sql # Índice opcional en `public.items (assignee, due_date)` para acelerar consultas del calendario
+└── README.md                   # Documentación del proyecto
 ```
 
 ## Crear la tabla `notes` en Supabase
