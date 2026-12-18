@@ -224,12 +224,13 @@ function rgbStroke(rgb) {
  * Escritor ligero de PDF 1.4 con coordenadas top-down (origen arriba-izquierda).
  */
 class SimplePdfWriter {
-  constructor({ orientation = 'landscape', title = 'Informe TAREAS_GT', author = 'TeamFlow · Gestión Tributaria' } = {}) {
-    this.width = orientation === 'portrait' ? 595.28 : 841.89;
-    this.height = orientation === 'portrait' ? 841.89 : 595.28;
-    this.marginX = 34;
-    this.marginTop = 34;
-    this.marginBottom = 38;
+  constructor({ orientation = 'portrait', title = 'Informe TAREAS_GT', author = 'TeamFlow · Gestión Tributaria' } = {}) {
+    const isPortrait = orientation !== 'landscape';
+    this.width = isPortrait ? 595.28 : 841.89;
+    this.height = isPortrait ? 841.89 : 595.28;
+    this.marginX = isPortrait ? 30 : 34;
+    this.marginTop = 30;
+    this.marginBottom = 36;
     this.contentWidth = this.width - this.marginX * 2;
     this.title = sanitizePdfText(title);
     this.author = sanitizePdfText(author);
@@ -384,6 +385,7 @@ class SimplePdfWriter {
       );
       const pageObjNum = addObj(
         `<< /Type /Page /Parent ${pagesObjNum} 0 R /MediaBox [0 0 ${n(this.width)} ${n(this.height)}] ` +
+          `/CropBox [0 0 ${n(this.width)} ${n(this.height)}] ` +
           `/Resources << /Font << /F1 ${fontF1} 0 R /F2 ${fontF2} 0 R /F3 ${fontF3} 0 R /F4 ${fontF4} 0 R >> >> ` +
           `/Contents ${contentObjNum} 0 R >>`
       );
@@ -392,7 +394,7 @@ class SimplePdfWriter {
 
     objects[pagesObjNum - 1] = `<< /Type /Pages /Kids [${pageObjNums.map((p) => `${p} 0 R`).join(' ')}] /Count ${pageObjNums.length} >>`;
 
-    const catalogObjNum = addObj(`<< /Type /Catalog /Pages ${pagesObjNum} 0 R >>`);
+    const catalogObjNum = addObj(`<< /Type /Catalog /Pages ${pagesObjNum} 0 R /ViewerPreferences << /PickTrayByPDFSize true >> >>`);
     const nowPdfDate = formatPdfDate(new Date());
     const infoObjNum = addObj(
       `<< /Title ${encodePdfLiteral(this.title)} /Author ${encodePdfLiteral(this.author)} ` +
@@ -508,52 +510,56 @@ function drawTopBanner(pdf, { workspaceName, workspaceTagline, title, subtitle, 
   const x = pdf.marginX;
   const y = pdf.marginTop;
   const w = pdf.contentWidth;
-  const h = 62;
+  const isPortrait = pdf.width < 650;
+  const h = isPortrait ? 66 : 62;
 
   pdf.rect(x, y, w, h, { fill: PDF_COLORS.emeraldDark, radius: 6 });
   // Franja decorativa izquierda esmeralda brillante
   pdf.rect(x, y, 6, h, { fill: PDF_COLORS.emerald, radius: 2 });
 
-  pdf.text(`${workspaceName} · ${workspaceTagline}`.toUpperCase(), x + 16, y + 17, {
-    size: 7.5,
+  pdf.text(`${workspaceName} · ${workspaceTagline}`.toUpperCase(), x + 15, y + 17, {
+    size: 7.2,
     font: 'F2',
     color: [0.68, 0.95, 0.84],
   });
 
-  pdf.text(title, x + 16, y + 36, {
-    size: 16,
+  const titleMaxW = isPortrait ? w - 165 : w - 210;
+  const titleSize = isPortrait ? 13.5 : 16;
+  const titleLine = wrapText(title, titleMaxW, titleSize, 'F2', 1)[0] || title;
+  pdf.text(titleLine, x + 15, y + 36, {
+    size: titleSize,
     font: 'F2',
     color: PDF_COLORS.white,
   });
 
   if (subtitle) {
-    const subLines = wrapText(subtitle, w - 210, 8.5, 'F1', 1);
+    const subLines = wrapText(subtitle, isPortrait ? w - 28 : w - 210, 8, 'F1', 1);
     if (subLines[0]) {
-      pdf.text(subLines[0], x + 16, y + 51, {
-        size: 8.5,
+      pdf.text(subLines[0], x + 15, y + 53, {
+        size: 8,
         font: 'F1',
         color: [0.86, 0.96, 0.91],
       });
     }
   }
 
-  pdf.text(`Generado: ${generatedAt}`, x + w - 14, y + 22, {
-    size: 8,
+  pdf.text(`Generado: ${generatedAt}`, x + w - 12, y + 20, {
+    size: 7.5,
     font: 'F2',
     color: PDF_COLORS.white,
     align: 'right',
   });
 
   if (filterLabel) {
-    pdf.text(filterLabel, x + w - 14, y + 36, {
-      size: 7.5,
+    pdf.text(filterLabel, x + w - 12, y + 34, {
+      size: 7,
       font: 'F1',
       color: [0.76, 0.94, 0.86],
       align: 'right',
     });
   }
 
-  pdf.cursorY = y + h + 14;
+  pdf.cursorY = y + h + 13;
 }
 
 function drawRunningHeader(pdf, { workspaceName, runningTitle }) {
@@ -577,6 +583,7 @@ function drawRunningHeader(pdf, { workspaceName, runningTitle }) {
 function drawKpiStrip(pdf, stats) {
   const x = pdf.marginX;
   const y = pdf.cursorY;
+  const isPortrait = pdf.width < 650;
   const gap = 8;
   const cards = [
     { label: 'TOTAL REGISTROS', val: String(stats.total), sub: `${stats.tareas} tareas · ${stats.incidencias} inc.`, color: PDF_COLORS.slate900 },
@@ -592,24 +599,31 @@ function drawKpiStrip(pdf, stats) {
       alert: stats.overdue > 0,
     },
   ];
-  const cardW = (pdf.contentWidth - gap * (cards.length - 1)) / cards.length;
-  const cardH = 44;
+
+  const colsPerRow = isPortrait ? 3 : 6;
+  const rowsCount = Math.ceil(cards.length / colsPerRow);
+  const cardW = (pdf.contentWidth - gap * (colsPerRow - 1)) / colsPerRow;
+  const cardH = isPortrait ? 38 : 44;
 
   cards.forEach((c, idx) => {
-    const cx = x + idx * (cardW + gap);
-    pdf.rect(cx, y, cardW, cardH, {
+    const col = idx % colsPerRow;
+    const row = Math.floor(idx / colsPerRow);
+    const cx = x + col * (cardW + gap);
+    const cy = y + row * (cardH + 6);
+    pdf.rect(cx, cy, cardW, cardH, {
       fill: c.alert ? PDF_COLORS.dangerBg : PDF_COLORS.slate50,
       stroke: c.alert ? PDF_COLORS.danger : PDF_COLORS.slate200,
       lineWidth: c.alert ? 0.8 : 0.6,
       radius: 4,
     });
-    pdf.text(c.label, cx + 8, y + 12, { size: 6.5, font: 'F2', color: PDF_COLORS.slate500 });
-    pdf.text(c.val, cx + 8, y + 27, { size: 12.5, font: 'F2', color: c.color });
-    pdf.text(c.sub, cx + 8, y + 38, { size: 6.8, font: 'F1', color: PDF_COLORS.slate500 });
+    pdf.text(c.label, cx + 8, cy + 11, { size: 6.4, font: 'F2', color: PDF_COLORS.slate500 });
+    pdf.text(c.val, cx + 8, cy + (isPortrait ? 24 : 27), { size: isPortrait ? 11.5 : 12.5, font: 'F2', color: c.color });
+    pdf.text(c.sub, cx + 8, cy + (isPortrait ? 33.5 : 38), { size: 6.8, font: 'F1', color: PDF_COLORS.slate500 });
   });
 
   // Barra apilada proporcional debajo de los KPIs
-  const barY = y + cardH + 7;
+  const totalGridH = rowsCount * cardH + (rowsCount - 1) * 6;
+  const barY = y + totalGridH + 7;
   const barH = 6;
   pdf.rect(x, barY, pdf.contentWidth, barH, { fill: PDF_COLORS.slate100, radius: 3 });
   if (stats.total > 0) {
@@ -636,10 +650,10 @@ function drawSectionHeading(pdf, title, badgeText = '') {
   const x = pdf.marginX;
   const y = pdf.cursorY;
   pdf.rect(x, y + 1, 3.5, 13, { fill: PDF_COLORS.emerald, radius: 1.5 });
-  pdf.text(title, x + 9, y + 11.5, { size: 11, font: 'F2', color: PDF_COLORS.slate900 });
+  pdf.text(title, x + 9, y + 11.5, { size: 10.5, font: 'F2', color: PDF_COLORS.slate900 });
   if (badgeText) {
     pdf.text(badgeText, x + pdf.contentWidth, y + 11, {
-      size: 8,
+      size: 7.8,
       font: 'F2',
       color: PDF_COLORS.slate500,
       align: 'right',
@@ -659,9 +673,9 @@ function drawSummaryTable(pdf, { columns, rows }) {
     pdf.rect(x, y, pdf.contentWidth, headerH, { fill: PDF_COLORS.emeraldSoft, stroke: PDF_COLORS.emeraldBorder, lineWidth: 0.6, radius: 3 });
     let cx = x;
     for (const col of columns) {
-      const tx = col.align === 'right' ? cx + col.width - 6 : col.align === 'center' ? cx + col.width / 2 : cx + 6;
+      const tx = col.align === 'right' ? cx + col.width - 5 : col.align === 'center' ? cx + col.width / 2 : cx + 6;
       pdf.text(col.label, tx, y + 13, {
-        size: 7.5,
+        size: 7,
         font: 'F2',
         color: PDF_COLORS.emeraldDark,
         align: col.align || 'left',
@@ -687,10 +701,10 @@ function drawSummaryTable(pdf, { columns, rows }) {
       const textStr = typeof cellVal === 'object' && cellVal !== null ? cellVal.text : String(cellVal ?? '');
       const color = typeof cellVal === 'object' && cellVal !== null && cellVal.color ? cellVal.color : PDF_COLORS.slate700;
       const font = typeof cellVal === 'object' && cellVal !== null && cellVal.bold ? 'F2' : col.bold ? 'F2' : 'F1';
-      const maxCharsW = col.width - 10;
-      const wrapped = wrapText(textStr, maxCharsW, 8, font, 1)[0] || '';
-      const tx = col.align === 'right' ? cx + col.width - 6 : col.align === 'center' ? cx + col.width / 2 : cx + 6;
-      pdf.text(wrapped, tx, y + 12.5, { size: 8, font, color, align: col.align || 'left' });
+      const maxCharsW = col.width - 8;
+      const wrapped = wrapText(textStr, maxCharsW, 7.8, font, 1)[0] || '';
+      const tx = col.align === 'right' ? cx + col.width - 5 : col.align === 'center' ? cx + col.width / 2 : cx + 6;
+      pdf.text(wrapped, tx, y + 12.5, { size: 7.8, font, color, align: col.align || 'left' });
       cx += col.width;
     });
     pdf.cursorY = y + rowH;
@@ -723,13 +737,13 @@ function drawTasksTable(pdf, items, {
   }
 
   // Calcular anchos de columna proporcionales según orientación y si mostramos Responsable
-  const codeW = isPortrait ? 52 : 58;
-  const typeW = isPortrait ? 52 : 58;
-  const assigneeW = showAssignee ? (isPortrait ? 84 : 112) : 0;
-  const entityW = isPortrait ? 86 : 124;
-  const prioW = isPortrait ? 50 : 58;
-  const statusW = isPortrait ? 66 : 74;
-  const dueW = isPortrait ? 58 : 66;
+  const codeW = isPortrait ? 44 : 58;
+  const typeW = isPortrait ? 40 : 58;
+  const assigneeW = showAssignee ? (isPortrait ? 68 : 112) : 0;
+  const entityW = isPortrait ? (showAssignee ? 72 : 86) : 124;
+  const prioW = isPortrait ? 44 : 58;
+  const statusW = isPortrait ? 58 : 74;
+  const dueW = isPortrait ? 50 : 66;
   const titleW = Math.max(120, totalW - codeW - typeW - assigneeW - entityW - prioW - statusW - dueW);
 
   const cols = [
@@ -738,7 +752,7 @@ function drawTasksTable(pdf, items, {
     ...(showAssignee ? [{ key: 'assignee', label: 'RESPONSABLE', width: assigneeW, align: 'left' }] : []),
     { key: 'title', label: 'TAREA / DETALLE', width: titleW, align: 'left' },
     { key: 'entity', label: 'ENTIDAD', width: entityW, align: 'left' },
-    { key: 'priority', label: 'PRIORIDAD', width: prioW, align: 'center' },
+    { key: 'priority', label: 'PRIO.', width: prioW, align: 'center' },
     { key: 'status', label: 'ESTADO', width: statusW, align: 'center' },
     { key: 'dueDate', label: 'FECHA FIN', width: dueW, align: 'center' },
   ];
@@ -930,7 +944,7 @@ export function buildUserPdfReport({
   includeDescriptions = true,
   includeSubtasks = true,
   includeEmpty = false,
-  orientation = 'landscape',
+  orientation = 'portrait',
 } = {}) {
   const todayIso = getTodayIsoLocal();
   const generatedAt = formatEsDateTime();
@@ -1039,19 +1053,25 @@ export function buildUserPdfReport({
   drawSectionHeading(pdf, 'Resumen comparativo por usuario', `${userEntries.length} usuarios`);
 
   const w = pdf.contentWidth;
-  const numColW = 52;
-  const secColW = Math.min(165, w * 0.24);
-  const nameColW = Math.max(120, w - secColW - numColW * 6);
+  const isPortrait = pdf.width < 650;
+  const cTot = isPortrait ? 38 : 52;
+  const cPend = isPortrait ? 38 : 52;
+  const cCur = isPortrait ? 44 : 56;
+  const cRev = isPortrait ? 38 : 52;
+  const cRes = isPortrait ? 60 : 66;
+  const cVen = isPortrait ? 40 : 52;
+  const secColW = isPortrait ? 112 : Math.min(165, w * 0.24);
+  const nameColW = Math.max(110, w - secColW - (cTot + cPend + cCur + cRev + cRes + cVen));
   drawSummaryTable(pdf, {
     columns: [
       { label: 'USUARIO', width: nameColW, align: 'left', bold: true },
       { label: 'SECCIÓN', width: secColW, align: 'left' },
-      { label: 'TOTAL', width: numColW, align: 'right', bold: true },
-      { label: 'PEND.', width: numColW, align: 'right' },
-      { label: 'EN CURSO', width: numColW, align: 'right' },
-      { label: 'REVISIÓN', width: numColW, align: 'right' },
-      { label: 'RESUELT.', width: numColW, align: 'right' },
-      { label: 'VENCIDAS', width: numColW, align: 'right' },
+      { label: 'TOTAL', width: cTot, align: 'right', bold: true },
+      { label: 'PEND.', width: cPend, align: 'right' },
+      { label: isPortrait ? 'CURSO' : 'EN CURSO', width: cCur, align: 'right' },
+      { label: isPortrait ? 'REV.' : 'REVISIÓN', width: cRev, align: 'right' },
+      { label: 'RESUELT.', width: cRes, align: 'right' },
+      { label: isPortrait ? 'VENC.' : 'VENCIDAS', width: cVen, align: 'right' },
     ],
     rows: userEntries.map((u) => [
       u.name,
@@ -1119,7 +1139,7 @@ export function buildSectionPdfReport({
   includeDescriptions = true,
   includeSubtasks = true,
   includeEmpty = false,
-  orientation = 'landscape',
+  orientation = 'portrait',
 } = {}) {
   const todayIso = getTodayIsoLocal();
   const generatedAt = formatEsDateTime();
@@ -1175,19 +1195,25 @@ export function buildSectionPdfReport({
         `${memberRows.length} ${memberRows.length === 1 ? 'miembro' : 'miembros'}`
       );
       const w = pdf.contentWidth;
-      const numColW = 50;
-      const roleColW = Math.min(170, w * 0.24);
-      const nameColW = Math.max(120, w - roleColW - numColW * 6);
+      const isPortrait = pdf.width < 650;
+      const cTot = isPortrait ? 38 : 50;
+      const cPend = isPortrait ? 38 : 50;
+      const cCur = isPortrait ? 44 : 56;
+      const cRev = isPortrait ? 38 : 50;
+      const cRes = isPortrait ? 60 : 64;
+      const cVen = isPortrait ? 40 : 50;
+      const roleColW = isPortrait ? 112 : Math.min(170, w * 0.24);
+      const nameColW = Math.max(110, w - roleColW - (cTot + cPend + cCur + cRev + cRes + cVen));
       drawSummaryTable(pdf, {
         columns: [
           { label: 'MIEMBRO', width: nameColW, align: 'left', bold: true },
           { label: 'PUESTO / ROL', width: roleColW, align: 'left' },
-          { label: 'TOTAL', width: numColW, align: 'right', bold: true },
-          { label: 'PEND.', width: numColW, align: 'right' },
-          { label: 'EN CURSO', width: numColW, align: 'right' },
-          { label: 'REVISIÓN', width: numColW, align: 'right' },
-          { label: 'RESUELT.', width: numColW, align: 'right' },
-          { label: 'VENCIDAS', width: numColW, align: 'right' },
+          { label: 'TOTAL', width: cTot, align: 'right', bold: true },
+          { label: 'PEND.', width: cPend, align: 'right' },
+          { label: isPortrait ? 'CURSO' : 'EN CURSO', width: cCur, align: 'right' },
+          { label: isPortrait ? 'REV.' : 'REVISIÓN', width: cRev, align: 'right' },
+          { label: 'RESUELT.', width: cRes, align: 'right' },
+          { label: isPortrait ? 'VENC.' : 'VENCIDAS', width: cVen, align: 'right' },
         ],
         rows: memberRows.map((m) => [
           m.name,
@@ -1270,18 +1296,25 @@ export function buildSectionPdfReport({
   drawSectionHeading(pdf, 'Resumen global por sección orgánica', `${sectionEntries.length} secciones`);
 
   const w = pdf.contentWidth;
-  const numColW = 54;
-  const nameColW = Math.max(150, w - numColW * 7);
+  const isPortrait = pdf.width < 650;
+  const cEq = isPortrait ? 44 : 54;
+  const cTot = isPortrait ? 40 : 54;
+  const cPend = isPortrait ? 40 : 54;
+  const cCur = isPortrait ? 46 : 58;
+  const cRev = isPortrait ? 40 : 54;
+  const cRes = isPortrait ? 64 : 68;
+  const cVen = isPortrait ? 44 : 54;
+  const nameColW = Math.max(140, w - (cEq + cTot + cPend + cCur + cRev + cRes + cVen));
   drawSummaryTable(pdf, {
     columns: [
       { label: 'SECCIÓN ORGÁNICA', width: nameColW, align: 'left', bold: true },
-      { label: 'EQUIPO', width: numColW, align: 'right' },
-      { label: 'TOTAL', width: numColW, align: 'right', bold: true },
-      { label: 'PEND.', width: numColW, align: 'right' },
-      { label: 'EN CURSO', width: numColW, align: 'right' },
-      { label: 'REVISIÓN', width: numColW, align: 'right' },
-      { label: 'RESUELT.', width: numColW, align: 'right' },
-      { label: 'VENCIDAS', width: numColW, align: 'right' },
+      { label: 'EQUIPO', width: cEq, align: 'right' },
+      { label: 'TOTAL', width: cTot, align: 'right', bold: true },
+      { label: 'PEND.', width: cPend, align: 'right' },
+      { label: isPortrait ? 'CURSO' : 'EN CURSO', width: cCur, align: 'right' },
+      { label: isPortrait ? 'REV.' : 'REVISIÓN', width: cRev, align: 'right' },
+      { label: 'RESUELT.', width: cRes, align: 'right' },
+      { label: isPortrait ? 'VENC.' : 'VENCIDAS', width: cVen, align: 'right' },
     ],
     rows: sectionEntries.map((s) => [
       s.name,

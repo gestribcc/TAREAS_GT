@@ -4602,7 +4602,7 @@ function buildPdfFromModalConfig() {
     includeDescriptions: dom.pdfReportIncludeDesc ? dom.pdfReportIncludeDesc.checked : true,
     includeSubtasks: dom.pdfReportIncludeSubtasks ? dom.pdfReportIncludeSubtasks.checked : true,
     includeEmpty: dom.pdfReportIncludeEmpty ? dom.pdfReportIncludeEmpty.checked : false,
-    orientation: dom.pdfReportOrientation?.value || 'landscape',
+    orientation: 'portrait',
   };
 
   if (mode === 'section') {
@@ -4662,7 +4662,7 @@ function handleQuickMemberPdf(memberName, statusFilter = 'all') {
       typeFilter: 'all',
       includeDescriptions: true,
       includeSubtasks: true,
-      orientation: 'landscape',
+      orientation: 'portrait',
     });
     triggerBlobDownload(result.blob, result.filename);
     showToast(
