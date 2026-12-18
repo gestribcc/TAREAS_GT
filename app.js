@@ -11,7 +11,6 @@ import {
   ORG_STRUCTURE,
   MAX_ATTACHMENT_BYTES,
   NOTE_COLORS,
-  SUPABASE_NOTES_SQL,
 } from './storage.js';
 
 const STATUS_CONFIG = Object.freeze({
@@ -379,9 +378,6 @@ const dom = {
   btnSettingsReset: $('btnSettingsReset'),
 
   // Sección Notas Post-it
-  notesLocalBanner: $('notesLocalBanner'),
-  btnCopyNotesSql: $('btnCopyNotesSql'),
-  btnSyncNotesSupabase: $('btnSyncNotesSupabase'),
   noteQuickForm: $('noteQuickForm'),
   noteQuickTitle: $('noteQuickTitle'),
   noteQuickContent: $('noteQuickContent'),
@@ -2442,10 +2438,6 @@ function buildPostitCardHtml(note) {
 
 function renderNotesSection() {
   if (!dom.sectionNotas) return;
-
-  if (dom.notesLocalBanner) {
-    dom.notesLocalBanner.hidden = storage.getNotesStorageMode() !== 'local';
-  }
 
   const filtered = getFilteredNotes();
   const totalInScope = state.notes.filter((n) =>
@@ -5347,29 +5339,6 @@ function bindEvents() {
   // ========================================================================
   // Eventos Sección Notas Post-it
   // ========================================================================
-  if (dom.btnCopyNotesSql) {
-    dom.btnCopyNotesSql.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(SUPABASE_NOTES_SQL);
-        showToast('SQL copiado al portapapeles. Pégalo en el SQL Editor de Supabase.');
-      } catch {
-        showToast('No se pudo copiar automáticamente; consulta el archivo supabase_notes.sql.', { variant: 'error' });
-      }
-    });
-  }
-
-  if (dom.btnSyncNotesSupabase) {
-    dom.btnSyncNotesSupabase.addEventListener('click', async () => {
-      try {
-        state.notes = await storage.syncLocalNotesToSupabase();
-        renderAll();
-        showToast('Notas sincronizadas correctamente con Supabase');
-      } catch (error) {
-        showToast(error.message || 'No se pudo conectar con la tabla notes.', { variant: 'error' });
-      }
-    });
-  }
-
   if (dom.noteQuickForm) {
     dom.noteQuickForm.addEventListener('submit', handleQuickNoteSubmit);
   }

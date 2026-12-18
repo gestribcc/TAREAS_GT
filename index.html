@@ -929,18 +929,6 @@
              SECCIÓN NOTAS (Tablero de notas tipo Post-it)
              ================================================================ -->
         <section id="sectionNotas" class="section-stack" aria-label="Tablero de notas tipo Post-it" hidden>
-          <!-- Banner de sincronización Supabase cuando la tabla `notes` aún no está creada -->
-          <div class="notes-sync-banner" id="notesLocalBanner" hidden>
-            <div class="notes-sync-banner__text">
-              <strong>Modo respaldo local activo para Notas:</strong>
-              <span>Tus notas se guardan ahora mismo en este navegador. Para sincronizarlas en la nube con Supabase, ejecuta el script <code>supabase_notes.sql</code> en tu SQL Editor.</span>
-            </div>
-            <div class="notes-sync-banner__actions">
-              <button type="button" class="btn btn--emerald-ghost btn--sm" id="btnCopyNotesSql">Copiar SQL</button>
-              <button type="button" class="btn btn--secondary btn--sm" id="btnSyncNotesSupabase">Sincronizar con Supabase</button>
-            </div>
-          </div>
-
           <!-- Compositor rápido tipo Post-it -->
           <form class="panel-card note-composer" id="noteQuickForm" data-note-color="amarillo" autocomplete="off">
             <div class="note-composer__top">

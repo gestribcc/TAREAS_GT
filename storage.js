@@ -1,8 +1,8 @@
 /**
  * @file storage.js
  * @description Capa de persistencia en la nube con Supabase + Autenticación (v2.0) para TAREAS_GT / TeamFlow.
- * Mantiene el contrato asíncrono desacoplado, precarga automática de las 316 entidades delegantes
- * y soporte de notas tipo Post-it en Supabase (con respaldo local automático si la tabla `notes` aún no existe).
+ * Todas las entidades (items, profiles, entities, notes, settings y Storage attachments)
+ * se almacenan directamente en Supabase.
  */
 
 // ============================================================================
@@ -650,78 +650,8 @@ export async function resetEntitiesCatalog() {
 }
 
 // ============================================================================
-// 10B. NOTAS TIPO POST-IT (Supabase tabla `notes` con respaldo local automático)
+// 10B. NOTAS TIPO POST-IT (Exclusivamente en Supabase, tabla `public.notes`)
 // ============================================================================
-const LOCAL_NOTES_KEY = 'teamflow_notes_v2';
-let notesStorageMode = 'supabase';
-
-export const SUPABASE_NOTES_SQL = `create table if not exists public.notes (
-  id text primary key,
-  title text not null default '',
-  content text not null default '',
-  color text not null default 'amarillo',
-  pinned boolean not null default false,
-  archived boolean not null default false,
-  category text not null default 'general',
-  entity_code text not null default '',
-  entity_name text not null default '',
-  author text not null default '',
-  position integer not null default 0,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create index if not exists idx_notes_pinned_position
-  on public.notes (pinned desc, position asc, updated_at desc);
-
-grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on table public.notes to authenticated;
-grant all on table public.notes to service_role;
-
-alter table public.notes enable row level security;
-
-drop policy if exists "Authenticated users can manage notes" on public.notes;
-create policy "Authenticated users can manage notes"
-  on public.notes
-  as permissive
-  for all
-  to authenticated
-  using (true)
-  with check (true);
-
-notify pgrst, 'reload schema';`;
-
-function isMissingNotesTableError(error) {
-  if (!error) return false;
-  const code = String(error.code || '');
-  const msg = String(error.message || '').toLowerCase();
-  return (
-    code === '42P01' ||
-    code === 'PGRST205' ||
-    code === 'PGRST204' ||
-    msg.includes('could not find the table') ||
-    (msg.includes('notes') && (msg.includes('does not exist') || msg.includes('schema cache')))
-  );
-}
-
-function isNotesPermissionError(error) {
-  if (!error) return false;
-  const code = String(error.code || '');
-  const msg = String(error.message || '').toLowerCase();
-  return (
-    code === '42501' ||
-    msg.includes('permission denied') ||
-    msg.includes('row-level security')
-  );
-}
-
-function formatNotesError(error) {
-  if (isNotesPermissionError(error)) {
-    return 'Permisos insuficientes en la tabla `notes` de Supabase (RLS/GRANT). Ejecuta `supabase_notes.sql` en tu SQL Editor para conceder acceso a usuarios autenticados.';
-  }
-  return error?.message || 'Error al operar con la tabla notes en Supabase.';
-}
-
 function normalizeNote(raw = {}) {
   const now = new Date().toISOString();
   const color = NOTE_COLORS.includes(raw.color) ? raw.color : 'amarillo';
@@ -788,27 +718,9 @@ function sortNotes(list) {
   });
 }
 
-function readLocalNotes() {
-  try {
-    const raw = localStorage.getItem(LOCAL_NOTES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? sortNotes(parsed.map(normalizeNote)) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeLocalNotes(notes) {
-  try {
-    localStorage.setItem(LOCAL_NOTES_KEY, JSON.stringify(notes));
-  } catch {
-    // Ignore quota errors in restricted storage environments
-  }
-}
-
-export function getNotesStorageMode() {
-  return notesStorageMode;
+function formatSupabaseNotesError(error) {
+  const code = error?.code ? `[${error.code}] ` : '';
+  return `Supabase (notes): ${code}${error?.message || 'Error desconocido'}`;
 }
 
 export async function getNotes() {
@@ -820,15 +732,7 @@ export async function getNotes() {
     .order('position', { ascending: true })
     .order('updated_at', { ascending: false });
 
-  if (error) {
-    if (isMissingNotesTableError(error) || isNotesPermissionError(error)) {
-      notesStorageMode = 'local';
-      return readLocalNotes();
-    }
-    throw new Error(formatNotesError(error));
-  }
-
-  notesStorageMode = 'supabase';
+  if (error) throw new Error(formatSupabaseNotesError(error));
   return sortNotes((data || []).map(mapNoteFromDb));
 }
 
@@ -838,13 +742,9 @@ export async function saveNote(noteData) {
   let resolvedEntityName = String(noteData.entityName || '').trim();
   const cleanEntityCode = String(noteData.entityCode || '').trim();
   if (cleanEntityCode && !resolvedEntityName) {
-    try {
-      const entities = await getEntities();
-      const match = entities.find((e) => e.code === cleanEntityCode);
-      if (match) resolvedEntityName = match.name;
-    } catch {
-      // Keep empty entity name if lookup fails
-    }
+    const entities = await getEntities();
+    const match = entities.find((e) => e.code === cleanEntityCode);
+    if (match) resolvedEntityName = match.name;
   } else if (!cleanEntityCode) {
     resolvedEntityName = '';
   }
@@ -856,45 +756,20 @@ export async function saveNote(noteData) {
     updatedAt: now,
   });
 
-  if (notesStorageMode === 'supabase') {
-    const { data, error } = await supabase
-      .from('notes')
-      .upsert(mapNoteToDb(normalized))
-      .select()
-      .single();
+  const { data, error } = await supabase
+    .from('notes')
+    .upsert(mapNoteToDb(normalized))
+    .select()
+    .single();
 
-    if (!error && data) {
-      return mapNoteFromDb(data);
-    }
-    if (error && !isMissingNotesTableError(error)) {
-      throw new Error(formatNotesError(error));
-    }
-    notesStorageMode = 'local';
-  }
-
-  const existing = readLocalNotes();
-  const idx = existing.findIndex((n) => n.id === normalized.id);
-  if (idx >= 0) {
-    existing[idx] = { ...existing[idx], ...normalized, createdAt: existing[idx].createdAt };
-  } else {
-    existing.unshift(normalized);
-  }
-  const sorted = sortNotes(existing);
-  writeLocalNotes(sorted);
-  return normalized;
+  if (error) throw new Error(formatSupabaseNotesError(error));
+  return mapNoteFromDb(data);
 }
 
 export async function deleteNote(id) {
   await requireAuth();
-  if (notesStorageMode === 'supabase') {
-    const { error } = await supabase.from('notes').delete().eq('id', id);
-    if (!error) return { deleted: true, id };
-    if (!isMissingNotesTableError(error)) throw new Error(formatNotesError(error));
-    notesStorageMode = 'local';
-  }
-
-  const remaining = readLocalNotes().filter((n) => n.id !== id);
-  writeLocalNotes(remaining);
+  const { error } = await supabase.from('notes').delete().eq('id', id);
+  if (error) throw new Error(formatSupabaseNotesError(error));
   return { deleted: true, id };
 }
 
@@ -908,38 +783,10 @@ export async function reorderNotes(orderedIds) {
     posMap.has(n.id) ? { ...n, position: posMap.get(n.id) } : n
   );
 
-  if (notesStorageMode === 'supabase') {
-    const rows = updated.filter((n) => posMap.has(n.id)).map(mapNoteToDb);
-    const { error } = await supabase.from('notes').upsert(rows);
-    if (!error) return sortNotes(updated);
-    if (!isMissingNotesTableError(error)) throw new Error(formatNotesError(error));
-    notesStorageMode = 'local';
-  }
-
-  const sorted = sortNotes(updated);
-  writeLocalNotes(sorted);
-  return sorted;
-}
-
-export async function syncLocalNotesToSupabase() {
-  await requireAuth();
-  const localNotes = readLocalNotes();
-  const { error: probeError } = await supabase.from('notes').select('id').limit(1);
-  if (probeError) {
-    if (isMissingNotesTableError(probeError)) {
-      notesStorageMode = 'local';
-      throw new Error('La tabla `notes` todavía no existe en Supabase. Ejecuta primero el SQL en tu panel.');
-    }
-    throw new Error(formatNotesError(probeError));
-  }
-
-  notesStorageMode = 'supabase';
-  if (localNotes.length > 0) {
-    const { error: upsertErr } = await supabase.from('notes').upsert(localNotes.map(mapNoteToDb));
-    if (upsertErr) throw new Error(formatNotesError(upsertErr));
-    writeLocalNotes([]);
-  }
-  return getNotes();
+  const rows = updated.filter((n) => posMap.has(n.id)).map(mapNoteToDb);
+  const { error } = await supabase.from('notes').upsert(rows);
+  if (error) throw new Error(formatSupabaseNotesError(error));
+  return sortNotes(updated);
 }
 
 // ============================================================================
@@ -1028,16 +875,8 @@ export async function importSnapshot(snapshot) {
     await supabase.from('items').upsert(mappedItems);
   }
   if (Array.isArray(snapshot.notes) && snapshot.notes.length > 0) {
-    const normalizedNotes = snapshot.notes.map(normalizeNote);
-    if (notesStorageMode === 'supabase') {
-      const { error } = await supabase.from('notes').upsert(normalizedNotes.map(mapNoteToDb));
-      if (error && isMissingNotesTableError(error)) {
-        notesStorageMode = 'local';
-        writeLocalNotes(sortNotes(normalizedNotes));
-      }
-    } else {
-      writeLocalNotes(sortNotes(normalizedNotes));
-    }
+    const { error } = await supabase.from('notes').upsert(snapshot.notes.map(mapNoteToDb));
+    if (error) throw new Error(formatSupabaseNotesError(error));
   }
   if (snapshot.settings) {
     await saveSettings(snapshot.settings);
@@ -1056,13 +895,8 @@ export async function clearAllData() {
   await requireAuth();
   await supabase.from('items').delete().neq('id', '');
   await supabase.from('profiles').delete().neq('id', '');
-  if (notesStorageMode === 'supabase') {
-    const { error } = await supabase.from('notes').delete().neq('id', '');
-    if (error && isMissingNotesTableError(error)) {
-      notesStorageMode = 'local';
-    }
-  }
-  writeLocalNotes([]);
+  const { error } = await supabase.from('notes').delete().neq('id', '');
+  if (error) throw new Error(formatSupabaseNotesError(error));
   return {
     items: [],
     profiles: [],
@@ -1102,8 +936,6 @@ export const storage = Object.freeze({
   saveNote,
   deleteNote,
   reorderNotes,
-  getNotesStorageMode,
-  syncLocalNotesToSupabase,
   getSettings,
   saveSettings,
   exportSnapshot,

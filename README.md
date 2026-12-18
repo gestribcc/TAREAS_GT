@@ -9,7 +9,7 @@ Aplicación web estática (*zero-build*, HTML5 + CSS Vanilla + ES Modules) con *
   - **Paleta adaptativa a los 4 temas**: papel pastel clásico con tinta oscura en temas claros (`Esmeralda Nórdica`, `Arena Editorial`) y tonos oscuros tintados de alto contraste en temas oscuros (`Pizarra Suave`, `Obsidiana`).
   - **Organización avanzada**: fijar notas arriba (`Fijadas` / `Otras notas`), cambio rápido de color desde la propia tarjeta, duplicar, archivar/restaurar, búsqueda instantánea sin distinción de tildes (`/`), filtros por estado, etiqueta y color, y **reordenación por arrastrar y soltar (Drag & Drop)**.
   - **Integración con el flujo tributario**: vinculación opcional de cada nota a cualquiera de las **316 entidades delegantes** y acción **`→ Tarea`** para convertir cualquier Post-it en una tarea formal pre-rellenada con un solo clic.
-  - **Persistencia inteligente en Supabase + respaldo local automático**: guarda las notas en la tabla `public.notes` de Supabase; si aún no se ha creado la tabla en tu panel, funciona automáticamente en modo respaldo local (`localStorage`) y ofrece un botón para copiar el SQL y sincronizar en 1 clic.
+  - **Persistencia 100% en Supabase**: todas las notas se leen y guardan directamente en la tabla `public.notes` de tu base de datos de Supabase (igual que `items`, `profiles`, `entities` y `settings`).
 
 ## Estructura del proyecto
 
@@ -19,17 +19,17 @@ TAREAS_GT/
 ├── styles.css          # Sistema de diseño multi-tema por variables CSS + estilos Post-it adaptativos
 ├── storage.js          # Capa de persistencia asíncrona en Supabase (items, profiles, entities, notes, settings y Storage attachments)
 ├── app.js              # Controlador UI (dashboard analítico, Kanban/Lista, Post-its, fichas, subtareas y visor de adjuntos)
-├── supabase_notes.sql  # Script SQL para crear la tabla `public.notes` y sus políticas RLS en Supabase
+├── supabase_notes.sql  # Script SQL para crear la tabla `public.notes`, sus permisos GRANT y políticas RLS en Supabase
 └── README.md           # Documentación del proyecto
 ```
 
-## Activar sincronización en la nube para Notas Post-it en Supabase
+## Crear la tabla `notes` en Supabase
 
-La aplicación funciona desde el primer momento (usando respaldo local si la tabla `notes` todavía no existe). Para activar la sincronización en la nube entre dispositivos:
+Para almacenar las notas Post-it en tu base de datos de Supabase:
 
 1. Abre el **SQL Editor** en tu proyecto de Supabase.
-2. Ejecuta el contenido de [`supabase_notes.sql`](./supabase_notes.sql) (también puedes copiarlo directamente desde el botón **Copiar SQL** dentro de la pestaña **Notas**).
-3. Pulsa **Sincronizar con Supabase** en el aviso de la pestaña **Notas** para subir las notas locales y activar la sincronización permanente.
+2. Ejecuta el contenido completo de [`supabase_notes.sql`](./supabase_notes.sql).
+3. Recarga la aplicación e inicia sesión para empezar a guardar tus notas directamente en Supabase.
 
 ## Funcionalidades heredadas y consolidadas
 
