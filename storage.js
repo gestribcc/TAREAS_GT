@@ -671,7 +671,7 @@ function normalizeNote(raw = {}) {
     category,
     entityCode: String(raw.entityCode ?? raw.entity_code ?? '').trim(),
     entityName: String(raw.entityName ?? raw.entity_name ?? '').trim(),
-    author: String(raw.author || currentAuthEmail || '').trim(),
+    author: String(raw.author || currentAuthEmail || '').trim().toLowerCase(),
     position: Number.isFinite(Number(raw.position)) ? Number(raw.position) : 0,
     createdAt: raw.createdAt || raw.created_at || now,
     updatedAt: raw.updatedAt || raw.updated_at || now,
@@ -758,6 +758,9 @@ export async function saveNote(noteData) {
 
   const normalized = normalizeNote({
     ...noteData,
+    author: isUpdate
+      ? String(noteData.author || currentAuthEmail || '').trim().toLowerCase()
+      : String(currentAuthEmail || noteData.author || '').trim().toLowerCase(),
     entityCode: cleanEntityCode,
     entityName: resolvedEntityName,
     updatedAt: now,
@@ -776,8 +779,11 @@ export async function saveNote(noteData) {
 
 export async function deleteNote(id) {
   await requireAuth();
-  const { error } = await supabase.from('notes').delete().eq('id', id);
+  const { data, error } = await supabase.from('notes').delete().eq('id', id).select('id');
   if (error) throw new Error(formatSupabaseNotesError(error));
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new Error('No tienes permiso para eliminar esta nota.');
+  }
   return { deleted: true, id };
 }
 

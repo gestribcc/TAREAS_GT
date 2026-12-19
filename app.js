@@ -1015,17 +1015,17 @@ function applySettingsToUi() {
         ? 'Sin configurar'
         : isAdmin
           ? `Administrador (${adminList.length})`
-          : 'Solo tus chats';
+          : 'Solo tus chats y notas';
   }
   if (dom.settingAdminEmailsHint) {
     if (adminList.length === 0) {
       dom.settingAdminEmailsHint.textContent = loggedEmail
-        ? `Sesión actual: ${loggedEmail}. Aún no hay administradores configurados: añade tu correo para activar el modo administrador y supervisar todos los chats.`
+        ? `Sesión actual: ${loggedEmail}. Aún no hay administradores configurados: añade tu correo para activar el modo administrador y ver todos los chats y notas.`
         : 'Aún no hay administradores configurados. Añade al menos un correo administrador.';
     } else if (isAdmin) {
-      dom.settingAdminEmailsHint.textContent = `Sesión actual: ${loggedEmail} (Administrador). Puedes ver todos los chats del equipo y editar esta lista.`;
+      dom.settingAdminEmailsHint.textContent = `Sesión actual: ${loggedEmail} (Administrador). Puedes ver todos los chats y notas del equipo y editar esta lista.`;
     } else {
-      dom.settingAdminEmailsHint.textContent = `Sesión actual: ${loggedEmail || 'usuario autenticado'}. Solo verás los chats en los que intervienes. Solo un administrador configurado puede modificar esta lista.`;
+      dom.settingAdminEmailsHint.textContent = `Sesión actual: ${loggedEmail || 'usuario autenticado'}. Solo verás tus propias notas y los chats en los que intervienes. Solo un administrador configurado puede modificar esta lista.`;
     }
   }
 }
@@ -1106,7 +1106,7 @@ function updateSidebarCounts() {
   const critOpen = state.items.filter(
     (i) => i.type === 'incidencia' && i.priority === 'critica' && i.status !== 'resuelto'
   ).length;
-  const activeNotesCount = state.notes.filter((n) => !n.archived).length;
+  const activeNotesCount = getVisibleNotes().filter((n) => !n.archived).length;
   const myMemberName = resolveLoggedInMemberName();
   const calDatedOpenCount = state.items.filter(
     (i) =>
@@ -2359,7 +2359,7 @@ function renderResumenCalendarWidget() {
 function renderResumenNotesWidget() {
   if (!dom.dashNotesPreview) return;
 
-  const activeNotes = state.notes.filter((n) => !n.archived);
+  const activeNotes = getVisibleNotes().filter((n) => !n.archived);
   const pinnedCount = activeNotes.filter((n) => n.pinned).length;
 
   if (dom.dashNotesSubtitle) {
@@ -2720,9 +2720,35 @@ function formatNoteTimestampEs(isoString) {
   return `${date.getDate()} ${months[date.getMonth()]} · ${hh}:${mm}`;
 }
 
+function isNoteOwnedByMe(note) {
+  const me = getCurrentChatIdentity();
+  const rawAuthor = String(note?.author || '').trim();
+  if (!rawAuthor) return false;
+  if (me.email && rawAuthor.toLowerCase() === me.email) return true;
+  if (me.name && normalizeSearchText(rawAuthor) === normalizeSearchText(me.name)) return true;
+  return false;
+}
+
+function canCurrentUserSeeNote(note) {
+  if (!note) return false;
+  if (isCurrentUserChatAdmin()) return true;
+  return isNoteOwnedByMe(note);
+}
+
+function getVisibleNotes() {
+  return state.notes.filter((n) => canCurrentUserSeeNote(n));
+}
+
+function getNoteAuthorDisplayName(note) {
+  const raw = String(note?.author || '').trim();
+  if (!raw) return 'Sin autor';
+  const prof = getProfileByNameOrEmail(raw, raw.includes('@') ? raw : '');
+  return prof?.name || raw;
+}
+
 function getFilteredNotes() {
   const q = normalizeSearchText(state.noteSearch);
-  return state.notes.filter((note) => {
+  return getVisibleNotes().filter((note) => {
     if (state.noteScope === 'archived') {
       if (!note.archived) return false;
     } else if (state.noteScope === 'pinned') {
@@ -2740,8 +2766,9 @@ function getFilteredNotes() {
     }
 
     if (q) {
+      const authorLabel = getNoteAuthorDisplayName(note);
       const haystack = normalizeSearchText(
-        `${note.title} ${note.content} ${note.entityCode} ${note.entityName} ${NOTE_CATEGORY_META[note.category]?.label || ''}`
+        `${note.title} ${note.content} ${note.entityCode} ${note.entityName} ${note.author || ''} ${authorLabel} ${NOTE_CATEGORY_META[note.category]?.label || ''}`
       );
       if (!haystack.includes(q)) return false;
     }
@@ -2752,6 +2779,10 @@ function getFilteredNotes() {
 
 function buildPostitCardHtml(note) {
   const catLabel = NOTE_CATEGORY_META[note.category]?.label || 'General';
+  const isAdminOtherOwner = isCurrentUserChatAdmin() && !isNoteOwnedByMe(note);
+  const ownerBadgeHtml = isAdminOtherOwner
+    ? `<span class="postit-card__owner" title="Nota privada de ${escapeHtml(getNoteAuthorDisplayName(note))}">👤 ${escapeHtml(getNoteAuthorDisplayName(note))}</span>`
+    : '';
   const titleHtml = note.title
     ? `<h3 class="postit-card__title">${escapeHtml(note.title)}</h3>`
     : '';
@@ -2802,6 +2833,7 @@ function buildPostitCardHtml(note) {
       </div>
 
       <div class="postit-card__body" data-note-edit="${escapeHtml(note.id)}" role="button" tabindex="0" title="Haz clic para editar esta nota">
+        ${ownerBadgeHtml}
         ${titleHtml}
         ${bodyHtml}
         ${entityHtml}
@@ -2826,8 +2858,9 @@ function buildPostitCardHtml(note) {
 function renderNotesSection() {
   if (!dom.sectionNotas) return;
 
+  const visibleNotes = getVisibleNotes();
   const filtered = getFilteredNotes();
-  const totalInScope = state.notes.filter((n) =>
+  const totalInScope = visibleNotes.filter((n) =>
     state.noteScope === 'archived'
       ? n.archived
       : state.noteScope === 'pinned'
@@ -3016,7 +3049,7 @@ function openCreateNoteModal(prefill = {}) {
 
 function openEditNoteModal(noteId) {
   const note = state.notes.find((n) => n.id === noteId);
-  if (!note) return;
+  if (!note || !canCurrentUserSeeNote(note)) return;
 
   state.editingNoteId = note.id;
   dom.noteForm.reset();
@@ -3136,7 +3169,7 @@ async function handleQuickNoteSubmit(event) {
 
 async function handlePatchNote(noteId, patch, toastMessage = '') {
   const existing = state.notes.find((n) => n.id === noteId);
-  if (!existing) return;
+  if (!existing || !canCurrentUserSeeNote(existing)) return;
   try {
     const saved = await storage.saveNote({ ...existing, ...patch });
     state.notes = state.notes.map((n) => (n.id === saved.id ? saved : n));
@@ -3149,7 +3182,7 @@ async function handlePatchNote(noteId, patch, toastMessage = '') {
 
 async function handleDuplicateNote(noteId) {
   const existing = state.notes.find((n) => n.id === noteId);
-  if (!existing) return;
+  if (!existing || !canCurrentUserSeeNote(existing)) return;
   try {
     const copy = await storage.saveNote({
       title: existing.title ? `${existing.title} (copia)` : '',
@@ -3172,7 +3205,7 @@ async function handleDuplicateNote(noteId) {
 
 function handleDeleteNote(noteId) {
   const existing = state.notes.find((n) => n.id === noteId);
-  if (!existing) return;
+  if (!existing || !canCurrentUserSeeNote(existing)) return;
   openConfirmDialog({
     title: 'Eliminar nota Post-it',
     text: `¿Seguro que deseas eliminar ${existing.title ? `«${existing.title}»` : 'esta nota'} de forma permanente?`,
@@ -3189,7 +3222,7 @@ function handleDeleteNote(noteId) {
 
 function handleConvertNoteToTask(noteId) {
   const note = state.notes.find((n) => n.id === noteId);
-  if (!note) return;
+  if (!note || !canCurrentUserSeeNote(note)) return;
   closeNoteModal();
   const fallbackTitle = note.content
     ? note.content.split('\n')[0].slice(0, 90)
@@ -3207,7 +3240,7 @@ async function handleNoteReorder(sourceId, targetId) {
   if (!sourceId || !targetId || sourceId === targetId) return;
   const sourceNote = state.notes.find((n) => n.id === sourceId);
   const targetNote = state.notes.find((n) => n.id === targetId);
-  if (!sourceNote || !targetNote) return;
+  if (!sourceNote || !targetNote || !canCurrentUserSeeNote(sourceNote) || !canCurrentUserSeeNote(targetNote)) return;
 
   // Si se arrastra entre fijadas y no fijadas, alinear el estado de fijado con el destino
   if (Boolean(sourceNote.pinned) !== Boolean(targetNote.pinned)) {
@@ -3215,7 +3248,7 @@ async function handleNoteReorder(sourceId, targetId) {
     await storage.saveNote(sourceNote);
   }
 
-  const ordered = state.notes.filter((n) => n.id !== sourceId);
+  const ordered = getVisibleNotes().filter((n) => n.id !== sourceId);
   const targetIdx = ordered.findIndex((n) => n.id === targetId);
   if (targetIdx < 0) return;
   ordered.splice(targetIdx, 0, sourceNote);
@@ -4183,9 +4216,10 @@ function renderEstadisticasSection() {
       : 100;
 
   const distinctEntities = new Set(items.map((i) => i.entityCode).filter(Boolean)).size;
-  const activeNotes = state.notes.filter((n) => !n.archived);
+  const visibleNotes = getVisibleNotes();
+  const activeNotes = visibleNotes.filter((n) => !n.archived);
   const pinnedNotes = activeNotes.filter((n) => n.pinned).length;
-  const archivedNotes = state.notes.length - activeNotes.length;
+  const archivedNotes = visibleNotes.length - activeNotes.length;
 
   let subTotal = 0;
   let subDone = 0;
@@ -5741,7 +5775,7 @@ function renderSettingsSection() {
   dom.settingsItemsCount.textContent = String(state.items.length);
   dom.settingsProfilesCount.textContent = String(getCombinedProfiles().length);
   if (dom.settingsEntitiesCount) dom.settingsEntitiesCount.textContent = String(state.entities.length);
-  if (dom.settingsNotesCount) dom.settingsNotesCount.textContent = String(state.notes.length);
+  if (dom.settingsNotesCount) dom.settingsNotesCount.textContent = String(getVisibleNotes().length);
 }
 
 /* ==========================================================================
@@ -7895,10 +7929,15 @@ function bindEvents() {
         state.settings = await storage.saveSettings({ adminEmails: emails });
         applySettingsToUi();
         await refreshChatMessages({ silent: true });
+        try {
+          state.notes = await storage.getNotes();
+        } catch {
+          // Mantener notas actuales si falla el refresco silencioso
+        }
         renderAll();
         showToast(
           emails.length > 0
-            ? `Administradores del chat guardados (${emails.length})`
+            ? `Administradores guardados (${emails.length}) · aplicado a Chat y Notas`
             : 'Lista de administradores vaciada'
         );
       } catch (error) {
