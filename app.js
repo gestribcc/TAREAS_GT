@@ -5237,9 +5237,9 @@ function renderChatWindow() {
         const tickHtml = mine
           ? `<span class="chat-bubble__ticks${m.readAt ? ' is-read' : ''}" title="${m.readAt ? 'Leído' : 'Enviado'}">${m.readAt ? '✓✓' : '✓'}</span>`
           : '';
-        const canDelete = mine || isAdmin;
+        const canDelete = isAdmin;
         const deleteBtn = canDelete
-          ? `<button type="button" class="chat-bubble__del" data-chat-delete="${escapeHtml(m.id)}" title="Eliminar mensaje" aria-label="Eliminar mensaje">×</button>`
+          ? `<button type="button" class="chat-bubble__del" data-chat-delete="${escapeHtml(m.id)}" title="Eliminar mensaje (solo administrador)" aria-label="Eliminar mensaje">×</button>`
           : '';
         const formattedBody = escapeHtml(m.body).replace(/\n/g, '<br>');
         const showSenderHeader = isSupervision || !mine;
@@ -5391,6 +5391,10 @@ async function handleSendChatMessage(textOverride = null) {
 
 async function handleDeleteChatMessage(msgId) {
   if (!msgId) return;
+  if (!isCurrentUserChatAdmin()) {
+    showToast('Solo un usuario administrador puede eliminar mensajes del chat.', { variant: 'error' });
+    return;
+  }
   try {
     await storage.deleteChatMessage(msgId);
     state.chatMessages = state.chatMessages.filter((m) => m.id !== msgId);

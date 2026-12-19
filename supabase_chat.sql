@@ -178,15 +178,14 @@ create policy "Chat UPDATE only participants or admin"
     public.can_access_chat_message(sender_email, recipient_email, sender_name, recipient_name)
   );
 
---    - DELETE: solo el emisor del mensaje o un administrador.
-create policy "Chat DELETE only sender or admin"
+--    - DELETE: solo un usuario administrador puede eliminar mensajes.
+create policy "Chat DELETE only admin"
   on public.chat_messages
   as permissive
   for delete
   to authenticated
   using (
     public.is_chat_admin()
-    or lower(trim(coalesce(sender_email, ''))) = lower(trim(coalesce(auth.jwt() ->> 'email', '')))
   );
 
 -- Activar Supabase Realtime para recibir mensajes en tiempo real (seguro si ya está añadido)

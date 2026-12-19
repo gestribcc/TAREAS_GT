@@ -905,8 +905,11 @@ export async function markChatMessagesRead(messageIds) {
 
 export async function deleteChatMessage(id) {
   await requireAuth();
-  const { error } = await supabase.from('chat_messages').delete().eq('id', id);
+  const { data, error } = await supabase.from('chat_messages').delete().eq('id', id).select('id');
   if (error) throw new Error(formatSupabaseChatError(error));
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new Error('Solo un usuario administrador puede eliminar mensajes del chat.');
+  }
   return { deleted: true, id };
 }
 
