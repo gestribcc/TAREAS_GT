@@ -27,16 +27,23 @@ Aplicación web estática (*zero-build*, HTML5 + CSS Vanilla + ES Modules) con *
   - **Informes por Sección orgánica**: genera el informe de cualquier sección (`Dirección del Servicio`, `Gestión Tributaria`, `Inspección`, `Catastro`, `Apoyo transversal`) o de todas las secciones a la vez, incluyendo el desglose de carga por miembro de cada sección.
   - **Filtros y vista previa**: filtra por estado (*Todas / Abiertas / Vencidas / Resueltas*) y tipo (*Tareas / Incidencias*), con vista previa en pestaña nueva o descarga inmediata desde **Resumen**, **Estadísticas**, **Equipo** y cada **Ficha de miembro**.
 
+- **Chat interno tipo WhatsApp (`Chat` en barra lateral, directo o vinculado a una tarea)**:
+  - **Interfaz en dos columnas tipo WhatsApp**: lista de conversaciones con buscador, filtros (*Todos / Directos / De tareas / No leídos*), contador de mensajes sin leer y ventana de burbujas con separadores de fecha, doble check de lectura (`✓✓`) y respuestas rápidas.
+  - **Con o sin tarea vinculada**: chatea directamente con cualquier miembro del equipo o abre hilos específicos vinculados a una tarea/incidencia (con barra contextual clicable para abrir la tarea al instante).
+  - **Accesos integrados**: inicia chats desde **Chat**, desde las tarjetas de **Equipo**, desde la **Ficha individual** o con el botón **`💬 Chat de tarea`** dentro de cualquier tarea/incidencia.
+  - **Persistencia y tiempo real en Supabase**: mensajes almacenados en `public.chat_messages` con suscripción a **Supabase Realtime** (script [`supabase_chat.sql`](./supabase_chat.sql)).
+
 ## Estructura del proyecto
 
 ```text
 TAREAS_GT/
-├── index.html                  # Shell principal con sidebar (Resumen, Tablero, Tareas, Incidencias, Notas, Calendario, Estadísticas, Equipo, Colaboradores, Entidades, Configuración)
-├── styles.css                  # Sistema de diseño multi-tema por variables CSS + estilos Post-it, Calendario, Estadísticas e Informes PDF
-├── storage.js                  # Capa de persistencia asíncrona en Supabase (items, profiles, entities, notes, settings y Storage attachments)
-├── pdf-reports.js              # Generador nativo de informes PDF (PDF 1.4, cero dependencias) por usuario y por sección orgánica
-├── app.js                      # Controlador UI (Resumen, Estadísticas con SVG, Informes PDF, Kanban/Lista, Post-its, Calendario, fichas, subtareas y adjuntos)
+├── index.html                  # Shell principal con sidebar (Resumen, Tablero, Tareas, Incidencias, Notas, Calendario, Estadísticas, Chat, Equipo, Colaboradores, Entidades, Configuración)
+├── styles.css                  # Sistema de diseño multi-tema por variables CSS + estilos Post-it, Calendario, Estadísticas, PDF y Chat
+├── storage.js                  # Capa de persistencia asíncrona en Supabase (items, profiles, entities, notes, chat_messages, settings y Storage attachments)
+├── pdf-reports.js              # Generador nativo de informes PDF (Vertical A4, cero dependencias) por usuario y por sección orgánica
+├── app.js                      # Controlador UI (Resumen, Estadísticas SVG, Chat tipo WhatsApp, Informes PDF, Kanban/Lista, Post-its, Calendario, fichas y adjuntos)
 ├── supabase_notes.sql          # Script SQL para crear la tabla `public.notes`, sus permisos GRANT y políticas RLS en Supabase
+├── supabase_chat.sql           # Script SQL para crear la tabla `public.chat_messages`, permisos GRANT, RLS y Supabase Realtime
 ├── supabase_calendar_index.sql # Índice opcional en `public.items (assignee, due_date)` para acelerar consultas del calendario
 └── README.md                   # Documentación del proyecto
 ```

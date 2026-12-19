@@ -142,6 +142,12 @@ const SECTION_META = Object.freeze({
     subtitle: 'Evolución por fases, estado de plazos, distribución por prioridad, carga del equipo, secciones, entidades y notas.',
     ctaLabel: 'Nuevo registro',
   },
+  chat: {
+    eyebrow: 'EXPLORAR · MENSAJERÍA EN EQUIPO',
+    title: 'Chat del equipo',
+    subtitle: 'Conversaciones tipo WhatsApp con cualquier miembro, directas o vinculadas a una tarea.',
+    ctaLabel: 'Nuevo chat',
+  },
   equipo: {
     eyebrow: 'ORGANIZACIÓN · CARGA INDIVIDUAL',
     title: 'Fichas del equipo',
@@ -257,6 +263,13 @@ const state = {
   previewDocUrl: null,
   previewDocMeta: null,
   pdfReportMode: 'user',
+  chatMessages: [],
+  chatLoadError: null,
+  chatActiveThread: null,
+  chatSearch: '',
+  chatFilter: 'all',
+  chatMobileView: 'list',
+  chatUnsubscribe: null,
   confirmAction: null,
   draggedItemId: null,
 };
@@ -277,6 +290,7 @@ const dom = {
   navCountIncidencias: $('navCountIncidencias'),
   navCountNotas: $('navCountNotas'),
   navCountCalendario: $('navCountCalendario'),
+  navCountChat: $('navCountChat'),
   navCountEquipo: $('navCountEquipo'),
   navCountColaboradores: $('navCountColaboradores'),
   navCountEntidades: $('navCountEntidades'),
@@ -297,6 +311,7 @@ const dom = {
   sectionNotas: $('sectionNotas'),
   sectionCalendario: $('sectionCalendario'),
   sectionEstadisticas: $('sectionEstadisticas'),
+  sectionChat: $('sectionChat'),
   sectionEquipo: $('sectionEquipo'),
   sectionColaboradores: $('sectionColaboradores'),
   sectionEntidades: $('sectionEntidades'),
@@ -587,6 +602,35 @@ const dom = {
   btnCancelPdfReport: $('btnCancelPdfReport'),
   btnPreviewPdfReport: $('btnPreviewPdfReport'),
   btnDownloadPdfReport: $('btnDownloadPdfReport'),
+
+  // Sección Chat tipo WhatsApp y Modal Nuevo Chat
+  chatSetupBanner: $('chatSetupBanner'),
+  chatSetupBannerMsg: $('chatSetupBannerMsg'),
+  btnRetryChatLoad: $('btnRetryChatLoad'),
+  chatAppShell: $('chatAppShell'),
+  btnRefreshChat: $('btnRefreshChat'),
+  btnNewChat: $('btnNewChat'),
+  btnNewChatFromEmpty: $('btnNewChatFromEmpty'),
+  chatSearchInput: $('chatSearchInput'),
+  chatFilterSwitch: $('chatFilterSwitch'),
+  chatThreadList: $('chatThreadList'),
+  chatEmptyState: $('chatEmptyState'),
+  chatActivePane: $('chatActivePane'),
+  chatWindowHeader: $('chatWindowHeader'),
+  chatTaskBanner: $('chatTaskBanner'),
+  chatMessagesContainer: $('chatMessagesContainer'),
+  chatQuickReplies: $('chatQuickReplies'),
+  chatComposerForm: $('chatComposerForm'),
+  chatMessageInput: $('chatMessageInput'),
+  btnSendChatMessage: $('btnSendChatMessage'),
+  btnItemOpenChat: $('btnItemOpenChat'),
+  btnMemberDetailChat: $('btnMemberDetailChat'),
+  newChatModalBackdrop: $('newChatModalBackdrop'),
+  newChatForm: $('newChatForm'),
+  newChatMemberSelect: $('newChatMemberSelect'),
+  newChatTaskSelect: $('newChatTaskSelect'),
+  btnCloseNewChatModal: $('btnCloseNewChatModal'),
+  btnCancelNewChatModal: $('btnCancelNewChatModal'),
 
   // Modal Ficha Detallada Miembro
   memberDetailBackdrop: $('memberDetailBackdrop'),
@@ -989,6 +1033,7 @@ function setActiveSection(sectionKey) {
   if (dom.sectionNotas) dom.sectionNotas.hidden = sectionKey !== 'notas';
   if (dom.sectionCalendario) dom.sectionCalendario.hidden = sectionKey !== 'calendario';
   if (dom.sectionEstadisticas) dom.sectionEstadisticas.hidden = sectionKey !== 'estadisticas';
+  if (dom.sectionChat) dom.sectionChat.hidden = sectionKey !== 'chat';
   dom.sectionEquipo.hidden = sectionKey !== 'equipo';
   dom.sectionColaboradores.hidden = sectionKey !== 'colaboradores';
   dom.sectionEntidades.hidden = sectionKey !== 'entidades';
@@ -1025,6 +1070,7 @@ function updateSidebarCounts() {
       i.status !== 'resuelto' &&
       (!myMemberName || String(i.assignee || '').toLowerCase() === myMemberName.toLowerCase())
   ).length;
+  const unreadChatCount = getUnreadChatCount();
   const profiles = getCombinedProfiles();
   const externalCount = profiles.filter((p) => p.kind === 'colaborador').length;
 
@@ -1034,6 +1080,10 @@ function updateSidebarCounts() {
   dom.navCountIncidencias.classList.toggle('has-alert', critOpen > 0);
   if (dom.navCountNotas) dom.navCountNotas.textContent = String(activeNotesCount);
   if (dom.navCountCalendario) dom.navCountCalendario.textContent = String(calDatedOpenCount);
+  if (dom.navCountChat) {
+    dom.navCountChat.textContent = String(unreadChatCount);
+    dom.navCountChat.classList.toggle('has-unread', unreadChatCount > 0);
+  }
   dom.navCountEquipo.textContent = String(profiles.length);
   dom.navCountColaboradores.textContent = String(externalCount);
   if (dom.navCountEntidades) dom.navCountEntidades.textContent = String(state.entities.length);
@@ -1733,6 +1783,9 @@ function renderTeamSheets() {
           + Asignar tarea
         </button>
         <div class="member-sheet__footer-links">
+          <button type="button" class="btn btn--secondary btn--sm" data-open-member-chat="${escapeHtml(profile.name)}" title="Abrir chat tipo WhatsApp con ${escapeHtml(profile.name)}">
+            💬 Chat
+          </button>
           <button type="button" class="btn btn--secondary btn--sm" data-member-pdf="${escapeHtml(profile.name)}" title="Descargar informe PDF de las tareas de ${escapeHtml(profile.name)}">
             📄 PDF
           </button>
@@ -4478,6 +4531,639 @@ function renderEstadisticasSection() {
 }
 
 /* ==========================================================================
+   SECCIÓN CHAT TIPO WHATSAPP (Directo con miembro o vinculado a una tarea)
+   ========================================================================== */
+
+function getCurrentChatIdentity() {
+  const email = String(state.currentUserEmail || '').trim().toLowerCase();
+  const matchedName = resolveLoggedInMemberName();
+  if (matchedName) {
+    const prof = getCombinedProfiles().find(
+      (p) => String(p.name || '').toLowerCase() === matchedName.toLowerCase()
+    );
+    return {
+      name: prof?.name || matchedName,
+      email: String(prof?.email || email || '').trim().toLowerCase(),
+    };
+  }
+  const fallbackName = email ? email.split('@')[0] : 'Yo';
+  return { name: fallbackName, email };
+}
+
+function getProfileByNameOrEmail(name, email = '') {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(name || '').trim().toLowerCase();
+  const profiles = getCombinedProfiles();
+  if (cleanEmail) {
+    const byEmail = profiles.find((p) => String(p.email || '').trim().toLowerCase() === cleanEmail);
+    if (byEmail) return byEmail;
+  }
+  if (cleanName) {
+    const byName = profiles.find((p) => String(p.name || '').trim().toLowerCase() === cleanName);
+    if (byName) return byName;
+  }
+  return null;
+}
+
+function normalizeChatKeyToken(name, email = '') {
+  const e = String(email || '').trim().toLowerCase();
+  if (e) return e;
+  return normalizeSearchText(name || 'usuario').replace(/\s+/g, '_');
+}
+
+function buildChatThreadKey(memberA, memberB, itemId = null) {
+  const kA = normalizeChatKeyToken(memberA?.name, memberA?.email);
+  const kB = normalizeChatKeyToken(memberB?.name, memberB?.email);
+  const pair = [kA, kB].sort().join('|');
+  return itemId ? `task:${String(itemId)}::${pair}` : `dm:${pair}`;
+}
+
+function isChatMessageFromMe(msg) {
+  const me = getCurrentChatIdentity();
+  const senderEmail = String(msg.senderEmail || '').trim().toLowerCase();
+  const senderName = String(msg.senderName || '').trim().toLowerCase();
+  if (me.email && senderEmail && me.email === senderEmail) return true;
+  if (me.name && senderName && me.name.toLowerCase() === senderName) return true;
+  return false;
+}
+
+function isChatMessageForMe(msg) {
+  const me = getCurrentChatIdentity();
+  const recEmail = String(msg.recipientEmail || '').trim().toLowerCase();
+  const recName = String(msg.recipientName || '').trim().toLowerCase();
+  if (me.email && recEmail && me.email === recEmail) return true;
+  if (me.name && recName && me.name.toLowerCase() === recName) return true;
+  return false;
+}
+
+function getUnreadChatCount() {
+  return state.chatMessages.filter((m) => !isChatMessageFromMe(m) && isChatMessageForMe(m) && !m.readAt).length;
+}
+
+function formatChatTimeShort(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function formatChatListTimestamp(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (sameDay) return formatChatTimeShort(iso);
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYest =
+    d.getFullYear() === yesterday.getFullYear() &&
+    d.getMonth() === yesterday.getMonth() &&
+    d.getDate() === yesterday.getDate();
+  if (isYest) return 'Ayer';
+
+  const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  return `${d.getDate()} ${months[d.getMonth()]}`;
+}
+
+function formatChatDateDivider(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (sameDay) return 'Hoy';
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYest =
+    d.getFullYear() === yesterday.getFullYear() &&
+    d.getMonth() === yesterday.getMonth() &&
+    d.getDate() === yesterday.getDate();
+  if (isYest) return 'Ayer';
+
+  const months = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+  ];
+  return `${d.getDate()} de ${months[d.getMonth()]} de ${d.getFullYear()}`;
+}
+
+function buildChatThreadsList() {
+  const threadMap = new Map();
+
+  for (const msg of state.chatMessages) {
+    const fromMe = isChatMessageFromMe(msg);
+    const forMe = isChatMessageForMe(msg);
+    // Mostrar conversaciones en las que participo (o todas si no hay coincidencia de correo aún)
+    const peerName = fromMe ? msg.recipientName : msg.senderName;
+    const peerEmail = fromMe ? msg.recipientEmail : msg.senderEmail;
+    const key = msg.threadKey;
+    if (!key) continue;
+
+    if (!threadMap.has(key)) {
+      const liveItem = msg.itemId ? state.items.find((i) => i.id === msg.itemId) : null;
+      const peerProf = getProfileByNameOrEmail(peerName, peerEmail);
+      threadMap.set(key, {
+        threadKey: key,
+        memberName: peerProf?.name || peerName || 'Miembro',
+        memberEmail: peerProf?.email || peerEmail || '',
+        itemId: msg.itemId || null,
+        itemCode: liveItem?.code || msg.itemCode || '',
+        itemTitle: liveItem?.title || msg.itemTitle || '',
+        messages: [],
+        unreadCount: 0,
+        lastMessage: null,
+        participating: false,
+      });
+    }
+
+    const thread = threadMap.get(key);
+    thread.messages.push(msg);
+    thread.lastMessage = msg;
+    if (fromMe || forMe) thread.participating = true;
+    if (!fromMe && forMe && !msg.readAt) {
+      thread.unreadCount += 1;
+    }
+  }
+
+  // Asegurar que el hilo actualmente abierto (aunque aún no tenga mensajes) aparezca arriba
+  if (state.chatActiveThread && !threadMap.has(state.chatActiveThread.threadKey)) {
+    const active = state.chatActiveThread;
+    const liveItem = active.itemId ? state.items.find((i) => i.id === active.itemId) : null;
+    threadMap.set(active.threadKey, {
+      threadKey: active.threadKey,
+      memberName: active.memberName,
+      memberEmail: active.memberEmail || '',
+      itemId: active.itemId || null,
+      itemCode: liveItem?.code || active.itemCode || '',
+      itemTitle: liveItem?.title || active.itemTitle || '',
+      messages: [],
+      unreadCount: 0,
+      lastMessage: null,
+      participating: true,
+    });
+  }
+
+  const threads = [...threadMap.values()].filter((t) => t.participating || !state.currentUserEmail);
+  threads.sort((a, b) => {
+    const ta = a.lastMessage?.createdAt || '9999-12-31T23:59:59Z';
+    const tb = b.lastMessage?.createdAt || '9999-12-31T23:59:59Z';
+    return tb.localeCompare(ta);
+  });
+  return threads;
+}
+
+async function markActiveThreadRead() {
+  if (!state.chatActiveThread) return;
+  const key = state.chatActiveThread.threadKey;
+  const unreadIds = state.chatMessages
+    .filter((m) => m.threadKey === key && !isChatMessageFromMe(m) && isChatMessageForMe(m) && !m.readAt)
+    .map((m) => m.id);
+  if (unreadIds.length === 0) return;
+
+  const now = new Date().toISOString();
+  state.chatMessages = state.chatMessages.map((m) =>
+    unreadIds.includes(m.id) ? { ...m, readAt: now } : m
+  );
+  updateSidebarCounts();
+
+  try {
+    await storage.markChatMessagesRead(unreadIds);
+  } catch {
+    // No interrumpir la lectura si falla el acuse silencioso
+  }
+}
+
+function openChatConversation({ memberName, itemId = null } = {}) {
+  const me = getCurrentChatIdentity();
+  const peerProf = getProfileByNameOrEmail(memberName);
+  const peer = {
+    name: peerProf?.name || String(memberName || '').trim() || 'Equipo',
+    email: String(peerProf?.email || '').trim().toLowerCase(),
+  };
+  const liveItem = itemId ? state.items.find((i) => i.id === itemId) : null;
+  const threadKey = buildChatThreadKey(me, peer, liveItem ? liveItem.id : null);
+
+  state.chatActiveThread = {
+    threadKey,
+    memberName: peer.name,
+    memberEmail: peer.email,
+    itemId: liveItem ? liveItem.id : null,
+    itemCode: liveItem ? liveItem.code : '',
+    itemTitle: liveItem ? liveItem.title : '',
+  };
+  state.chatMobileView = 'thread';
+
+  if (state.section !== 'chat') {
+    setActiveSection('chat');
+  } else {
+    renderChatSection();
+  }
+
+  markActiveThreadRead();
+  setTimeout(() => dom.chatMessageInput?.focus(), 40);
+}
+
+function renderChatSidebar() {
+  if (!dom.chatThreadList) return;
+  const allThreads = buildChatThreadsList();
+  const q = normalizeSearchText(state.chatSearch);
+
+  const filtered = allThreads.filter((t) => {
+    if (state.chatFilter === 'direct' && t.itemId) return false;
+    if (state.chatFilter === 'task' && !t.itemId) return false;
+    if (state.chatFilter === 'unread' && t.unreadCount === 0) return false;
+    if (q) {
+      const hay = normalizeSearchText(
+        `${t.memberName} ${t.itemCode} ${t.itemTitle} ${t.lastMessage?.body || ''}`
+      );
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const activeKey = state.chatActiveThread?.threadKey || '';
+
+  let html = '';
+  if (filtered.length > 0) {
+    html += filtered
+      .map((t) => {
+        const colors = getAvatarColors(t.memberName);
+        const isActive = t.threadKey === activeKey;
+        const preview = t.lastMessage
+          ? `${isChatMessageFromMe(t.lastMessage) ? 'Tú: ' : ''}${t.lastMessage.body}`
+          : t.itemId
+            ? `Nuevo chat sobre ${t.itemCode}`
+            : 'Sin mensajes aún · escribe el primero';
+        const timeStr = t.lastMessage ? formatChatListTimestamp(t.lastMessage.createdAt) : 'Ahora';
+        const taskTag = t.itemId
+          ? `<span class="chat-thread__task-tag" title="${escapeHtml(`${t.itemCode} · ${t.itemTitle}`)}">📋 ${escapeHtml(t.itemCode || 'Tarea')}</span>`
+          : '<span class="chat-thread__direct-tag">Directo</span>';
+        const unreadPill =
+          t.unreadCount > 0
+            ? `<span class="chat-unread-badge">${t.unreadCount}</span>`
+            : '';
+
+        return `
+          <button
+            type="button"
+            class="chat-thread-item${isActive ? ' is-active' : ''}${t.unreadCount > 0 ? ' has-unread' : ''}"
+            data-chat-thread-key="${escapeHtml(t.threadKey)}"
+            data-chat-member="${escapeHtml(t.memberName)}"
+            data-chat-item-id="${escapeHtml(t.itemId || '')}"
+            role="listitem"
+          >
+            <span class="avatar avatar--sm" style="background:${colors.bg};color:${colors.fg}" aria-hidden="true">${escapeHtml(getInitials(t.memberName))}</span>
+            <div class="chat-thread-item__body">
+              <div class="chat-thread-item__top">
+                <strong class="chat-thread-item__name">${escapeHtml(t.memberName)}</strong>
+                <span class="chat-thread-item__time">${escapeHtml(timeStr)}</span>
+              </div>
+              <div class="chat-thread-item__tags">${taskTag}</div>
+              <div class="chat-thread-item__bottom">
+                <span class="chat-thread-item__preview">${escapeHtml(preview)}</span>
+                ${unreadPill}
+              </div>
+            </div>
+          </button>
+        `;
+      })
+      .join('');
+  } else {
+    html += `<div class="chat-sidebar-empty">No hay conversaciones con este filtro.</div>`;
+  }
+
+  // Contactos rápidos del equipo para abrir un chat directo en 1 clic
+  const me = getCurrentChatIdentity();
+  const profiles = getCombinedProfiles().filter((p) => {
+    const isMe =
+      (me.email && p.email && p.email.toLowerCase() === me.email) ||
+      (me.name && p.name.toLowerCase() === me.name.toLowerCase());
+    if (isMe) return false;
+    if (q) {
+      return normalizeSearchText(`${p.name} ${p.role || ''} ${p.sectionUnit || ''}`).includes(q);
+    }
+    return true;
+  });
+
+  if (state.chatFilter === 'all' || state.chatFilter === 'direct') {
+    if (profiles.length > 0) {
+      html += `<div class="chat-contacts-divider">Equipo disponible · chat directo</div>`;
+      html += profiles
+        .map((p) => {
+          const colors = getAvatarColors(p.name);
+          const roleSub = p.sectionUnit || p.role || 'Equipo';
+          return `
+            <button
+              type="button"
+              class="chat-contact-row"
+              data-chat-quick-member="${escapeHtml(p.name)}"
+              title="Iniciar chat directo con ${escapeHtml(p.name)}"
+            >
+              <span class="avatar avatar--xs" style="background:${colors.bg};color:${colors.fg}" aria-hidden="true">${escapeHtml(getInitials(p.name))}</span>
+              <span class="chat-contact-row__info">
+                <strong>${escapeHtml(p.name)}</strong>
+                <span>${escapeHtml(roleSub)}</span>
+              </span>
+              <span class="chat-contact-row__cta">Chat →</span>
+            </button>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  dom.chatThreadList.innerHTML = html;
+}
+
+function renderChatWindow() {
+  if (!dom.chatEmptyState || !dom.chatActivePane) return;
+  const active = state.chatActiveThread;
+
+  if (dom.chatAppShell) {
+    dom.chatAppShell.classList.toggle('is-mobile-thread', Boolean(active) && state.chatMobileView === 'thread');
+  }
+
+  if (!active) {
+    dom.chatEmptyState.hidden = false;
+    dom.chatActivePane.hidden = true;
+    return;
+  }
+
+  dom.chatEmptyState.hidden = true;
+  dom.chatActivePane.hidden = false;
+
+  const peerProf = getProfileByNameOrEmail(active.memberName, active.memberEmail);
+  const colors = getAvatarColors(active.memberName);
+  const peerRole = [peerProf?.role, peerProf?.sectionUnit].filter(Boolean).join(' · ') || 'Miembro del equipo';
+  const liveItem = active.itemId ? state.items.find((i) => i.id === active.itemId) : null;
+
+  if (dom.chatWindowHeader) {
+    const switchBtn = active.itemId
+      ? `<button type="button" class="btn btn--secondary btn--xs" data-chat-switch-direct="${escapeHtml(active.memberName)}" title="Cambiar al chat directo general con ${escapeHtml(active.memberName)}">💬 Chat directo</button>`
+      : `<button type="button" class="btn btn--emerald-ghost btn--xs" data-chat-link-task="${escapeHtml(active.memberName)}" title="Abrir un chat con ${escapeHtml(active.memberName)} vinculado a una tarea">+ Vincular tarea</button>`;
+
+    dom.chatWindowHeader.innerHTML = `
+      <div class="chat-window__peer">
+        <button type="button" class="icon-btn chat-back-mobile" data-chat-mobile-back="1" aria-label="Volver a conversaciones">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <span class="avatar avatar--sm" style="background:${colors.bg};color:${colors.fg}" aria-hidden="true">${escapeHtml(getInitials(active.memberName))}</span>
+        <div class="chat-window__peer-info">
+          <strong class="chat-window__peer-name">${escapeHtml(active.memberName)}</strong>
+          <span class="chat-window__peer-meta">${escapeHtml(peerRole)}</span>
+        </div>
+      </div>
+      <div class="chat-window__actions">
+        ${switchBtn}
+        <button type="button" class="btn btn--ghost btn--xs" data-open-member="${escapeHtml(active.memberName)}" title="Abrir ficha de ${escapeHtml(active.memberName)}">
+          Ver ficha
+        </button>
+      </div>
+    `;
+  }
+
+  if (dom.chatTaskBanner) {
+    if (active.itemId) {
+      const code = liveItem?.code || active.itemCode || 'TAREA';
+      const title = liveItem?.title || active.itemTitle || 'Tarea vinculada';
+      const statusMeta = liveItem ? STATUS_CONFIG[liveItem.status] : null;
+      dom.chatTaskBanner.hidden = false;
+      dom.chatTaskBanner.innerHTML = `
+        <div class="chat-task-banner__left">
+          <span class="code-chip">${escapeHtml(code)}</span>
+          <strong class="chat-task-banner__title">${escapeHtml(title)}</strong>
+          ${statusMeta ? `<span class="chat-task-banner__status"><span class="status-dot status-dot--${escapeHtml(liveItem.status)}"></span>${escapeHtml(statusMeta.label)}</span>` : ''}
+        </div>
+        ${liveItem ? `<button type="button" class="btn btn--secondary btn--xs" data-action="edit" data-id="${escapeHtml(liveItem.id)}">Abrir tarea →</button>` : ''}
+      `;
+    } else {
+      dom.chatTaskBanner.hidden = true;
+      dom.chatTaskBanner.innerHTML = '';
+    }
+  }
+
+  if (dom.chatMessagesContainer) {
+    const msgs = state.chatMessages.filter((m) => m.threadKey === active.threadKey);
+    if (msgs.length === 0) {
+      const hintText = active.itemId
+        ? `Conversación privada con ${active.memberName} sobre ${liveItem?.code || active.itemCode}. Escribe abajo el primer mensaje.`
+        : `Chat directo con ${active.memberName} (sin tarea vinculada). Escribe abajo tu primer mensaje.`;
+      dom.chatMessagesContainer.innerHTML = `
+        <div class="chat-thread-welcome">
+          <span>🔒 Mensajes guardados en Supabase</span>
+          <p>${escapeHtml(hintText)}</p>
+        </div>
+      `;
+    } else {
+      let lastDateKey = '';
+      const htmlParts = [];
+      for (const m of msgs) {
+        const dKey = String(m.createdAt || '').slice(0, 10);
+        if (dKey && dKey !== lastDateKey) {
+          lastDateKey = dKey;
+          htmlParts.push(`<div class="chat-date-divider"><span>${escapeHtml(formatChatDateDivider(m.createdAt))}</span></div>`);
+        }
+        const mine = isChatMessageFromMe(m);
+        const timeText = formatChatTimeShort(m.createdAt);
+        const tickHtml = mine
+          ? `<span class="chat-bubble__ticks${m.readAt ? ' is-read' : ''}" title="${m.readAt ? 'Leído' : 'Enviado'}">${m.readAt ? '✓✓' : '✓'}</span>`
+          : '';
+        const deleteBtn = mine
+          ? `<button type="button" class="chat-bubble__del" data-chat-delete="${escapeHtml(m.id)}" title="Eliminar mensaje" aria-label="Eliminar mensaje">×</button>`
+          : '';
+        const formattedBody = escapeHtml(m.body).replace(/\n/g, '<br>');
+
+        htmlParts.push(`
+          <div class="chat-msg-row ${mine ? 'is-mine' : 'is-theirs'}">
+            <div class="chat-bubble ${mine ? 'chat-bubble--mine' : 'chat-bubble--theirs'}">
+              ${!mine ? `<div class="chat-bubble__sender">${escapeHtml(m.senderName)}</div>` : ''}
+              <div class="chat-bubble__text">${formattedBody}</div>
+              <div class="chat-bubble__meta">
+                ${deleteBtn}
+                <span class="chat-bubble__time">${escapeHtml(timeText)}</span>
+                ${tickHtml}
+              </div>
+            </div>
+          </div>
+        `);
+      }
+      dom.chatMessagesContainer.innerHTML = htmlParts.join('');
+      dom.chatMessagesContainer.scrollTop = dom.chatMessagesContainer.scrollHeight;
+    }
+  }
+}
+
+function renderChatSection() {
+  if (!dom.sectionChat) return;
+  if (dom.chatSetupBanner) {
+    dom.chatSetupBanner.hidden = !state.chatLoadError;
+    if (state.chatLoadError && dom.chatSetupBannerMsg) {
+      dom.chatSetupBannerMsg.textContent = state.chatLoadError;
+    }
+  }
+  renderChatSidebar();
+  renderChatWindow();
+  markActiveThreadRead();
+}
+
+async function refreshChatMessages({ silent = false } = {}) {
+  try {
+    state.chatMessages = await storage.getChatMessages();
+    state.chatLoadError = null;
+    updateSidebarCounts();
+    if (state.section === 'chat') renderChatSection();
+    if (!silent) showToast('Chat actualizado');
+  } catch (err) {
+    state.chatLoadError = err.message || 'No se pudieron cargar los mensajes del chat.';
+    if (state.section === 'chat') renderChatSection();
+    if (!silent) showToast(state.chatLoadError, { variant: 'error' });
+  }
+}
+
+function setupChatRealtime() {
+  if (typeof state.chatUnsubscribe === 'function') {
+    state.chatUnsubscribe();
+    state.chatUnsubscribe = null;
+  }
+  state.chatUnsubscribe = storage.subscribeChatMessages(async (payload) => {
+    try {
+      const prevIds = new Set(state.chatMessages.map((m) => m.id));
+      state.chatMessages = await storage.getChatMessages();
+      state.chatLoadError = null;
+      updateSidebarCounts();
+
+      if (payload?.eventType === 'INSERT' && payload?.new?.id && !prevIds.has(payload.new.id)) {
+        const added = state.chatMessages.find((m) => m.id === payload.new.id);
+        if (added && !isChatMessageFromMe(added) && isChatMessageForMe(added) && state.section !== 'chat') {
+          showToast(`💬 ${added.senderName}: ${added.body.slice(0, 60)}`);
+        }
+      }
+
+      if (state.section === 'chat') {
+        renderChatSection();
+      }
+    } catch {
+      // Silenciar errores transitorios de red en tiempo real
+    }
+  });
+}
+
+async function handleSendChatMessage(textOverride = null) {
+  if (!state.chatActiveThread) return;
+  const raw = textOverride !== null ? String(textOverride) : dom.chatMessageInput?.value || '';
+  const body = raw.trim();
+  if (!body) return;
+
+  const me = getCurrentChatIdentity();
+  const active = state.chatActiveThread;
+  const liveItem = active.itemId ? state.items.find((i) => i.id === active.itemId) : null;
+
+  if (textOverride === null && dom.chatMessageInput) {
+    dom.chatMessageInput.value = '';
+    dom.chatMessageInput.style.height = 'auto';
+  }
+
+  try {
+    const saved = await storage.sendChatMessage({
+      threadKey: active.threadKey,
+      senderName: me.name,
+      senderEmail: me.email,
+      recipientName: active.memberName,
+      recipientEmail: active.memberEmail || '',
+      itemId: active.itemId || null,
+      itemCode: liveItem?.code || active.itemCode || '',
+      itemTitle: liveItem?.title || active.itemTitle || '',
+      body,
+    });
+    state.chatLoadError = null;
+    if (!state.chatMessages.some((m) => m.id === saved.id)) {
+      state.chatMessages.push(saved);
+    }
+    updateSidebarCounts();
+    renderChatSection();
+  } catch (err) {
+    if (textOverride === null && dom.chatMessageInput) {
+      dom.chatMessageInput.value = body;
+    }
+    state.chatLoadError = err.message || 'No se pudo enviar el mensaje.';
+    renderChatSection();
+    showToast(state.chatLoadError, { variant: 'error' });
+  }
+}
+
+async function handleDeleteChatMessage(msgId) {
+  if (!msgId) return;
+  try {
+    await storage.deleteChatMessage(msgId);
+    state.chatMessages = state.chatMessages.filter((m) => m.id !== msgId);
+    updateSidebarCounts();
+    renderChatSection();
+    showToast('Mensaje eliminado');
+  } catch (err) {
+    showToast(err.message || 'No se pudo eliminar el mensaje.', { variant: 'error' });
+  }
+}
+
+function openNewChatModal({ defaultMember = '', defaultItemId = '' } = {}) {
+  if (!dom.newChatModalBackdrop) return;
+  const me = getCurrentChatIdentity();
+  const profiles = getCombinedProfiles();
+
+  if (dom.newChatMemberSelect) {
+    const candidates = profiles.filter((p) => {
+      const isMe =
+        (me.email && p.email && p.email.toLowerCase() === me.email) ||
+        (me.name && p.name.toLowerCase() === me.name.toLowerCase());
+      return !isMe;
+    });
+    const list = candidates.length > 0 ? candidates : profiles;
+    dom.newChatMemberSelect.innerHTML = list
+      .map((p) => {
+        const sub = p.sectionUnit ? ` · ${p.sectionUnit}` : '';
+        return `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}${escapeHtml(sub)}</option>`;
+      })
+      .join('');
+    if (defaultMember && [...dom.newChatMemberSelect.options].some((o) => o.value === defaultMember)) {
+      dom.newChatMemberSelect.value = defaultMember;
+    }
+  }
+
+  if (dom.newChatTaskSelect) {
+    const sortedTasks = [...state.items].sort((a, b) => {
+      const aOpen = a.status !== 'resuelto' ? 0 : 1;
+      const bOpen = b.status !== 'resuelto' ? 0 : 1;
+      if (aOpen !== bOpen) return aOpen - bOpen;
+      return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+    });
+    dom.newChatTaskSelect.innerHTML = [
+      '<option value="">Sin vincular — Chat directo general</option>',
+      ...sortedTasks.map((i) => {
+        const who = i.assignee ? ` (${i.assignee})` : '';
+        return `<option value="${escapeHtml(i.id)}">${escapeHtml(i.code)} · ${escapeHtml(i.title.slice(0, 56))}${escapeHtml(who)}</option>`;
+      }),
+    ].join('');
+    dom.newChatTaskSelect.value = defaultItemId || '';
+  }
+
+  dom.newChatModalBackdrop.hidden = false;
+  dom.newChatMemberSelect?.focus();
+}
+
+function closeNewChatModal() {
+  if (dom.newChatModalBackdrop) dom.newChatModalBackdrop.hidden = true;
+}
+
+/* ==========================================================================
    INFORMES PDF (Por Usuario y por Sección orgánica)
    ========================================================================== */
 
@@ -4756,6 +5442,8 @@ function renderAll() {
     renderCalendarSection();
   } else if (state.section === 'estadisticas') {
     renderEstadisticasSection();
+  } else if (state.section === 'chat') {
+    renderChatSection();
   } else if (state.section === 'equipo') {
     renderTeamSheets();
   } else if (state.section === 'colaboradores') {
@@ -4799,6 +5487,15 @@ async function loadInitialData() {
     } catch (notesErr) {
       state.notes = [];
       showToast(`Error cargando notas: ${notesErr.message}`, { variant: 'error' });
+    }
+
+    try {
+      state.chatMessages = await storage.getChatMessages();
+      state.chatLoadError = null;
+      setupChatRealtime();
+    } catch (chatErr) {
+      state.chatMessages = [];
+      state.chatLoadError = chatErr.message || 'Ejecuta supabase_chat.sql en Supabase para activar el chat.';
     }
 
     renderAll();
@@ -5037,6 +5734,7 @@ async function buildStandaloneHtmlBundle() {
     'sectionNotas',
     'sectionCalendario',
     'sectionEstadisticas',
+    'sectionChat',
     'sectionEquipo',
     'sectionColaboradores',
     'sectionEntidades',
@@ -5079,6 +5777,10 @@ async function buildStandaloneHtmlBundle() {
     'statsSectionBars',
     'statsTopEntities',
     'statsSubtasksAndNotes',
+    'chatThreadList',
+    'chatWindowHeader',
+    'chatTaskBanner',
+    'chatMessagesContainer',
     'orgHierarchyBanner',
     'modalAttachmentsList',
     'docPreviewBody',
@@ -5786,6 +6488,7 @@ function openCreateModal({
   dom.itemModalSubtitle.textContent = 'Crea una tarea o incidencia, vincúlala a una entidad, añade subtareas y adjunta documentación.';
   dom.btnSubmitItem.textContent = 'Crear registro';
   dom.btnDeleteFromModal.hidden = true;
+  if (dom.btnItemOpenChat) dom.btnItemOpenChat.hidden = true;
 
   dom.itemModalBackdrop.hidden = false;
   dom.itemTitle.focus();
@@ -5829,6 +6532,7 @@ function openEditModal(itemId) {
   dom.itemModalSubtitle.textContent = `Creado el ${String(item.createdAt || '').slice(0, 10)}`;
   dom.btnSubmitItem.textContent = 'Guardar cambios';
   dom.btnDeleteFromModal.hidden = false;
+  if (dom.btnItemOpenChat) dom.btnItemOpenChat.hidden = false;
 
   dom.itemModalBackdrop.hidden = false;
   dom.itemTitle.focus();
@@ -6674,6 +7378,12 @@ function bindEvents() {
         return;
       }
 
+      const memberChatBtn = event.target.closest('[data-open-member-chat]');
+      if (memberChatBtn) {
+        openChatConversation({ memberName: memberChatBtn.dataset.openMemberChat, itemId: null });
+        return;
+      }
+
       const memberPdfBtn = event.target.closest('[data-member-pdf]');
       if (memberPdfBtn) {
         handleQuickMemberPdf(memberPdfBtn.dataset.memberPdf, 'all');
@@ -6784,6 +7494,8 @@ function bindEvents() {
   dom.btnNewItem.addEventListener('click', () => {
     if (state.section === 'notas') {
       openCreateNoteModal();
+    } else if (state.section === 'chat') {
+      openNewChatModal();
     } else if (state.section === 'calendario' && state.calendarMember && state.calendarMember !== 'all') {
       openCreateModal({ defaultAssignee: state.calendarMember });
     } else {
@@ -8013,10 +8725,178 @@ function bindEvents() {
     }
   });
 
+  // ========================================================================
+  // Eventos Sección Chat tipo WhatsApp y Modal Nuevo Chat
+  // ========================================================================
+  if (dom.btnRefreshChat) {
+    dom.btnRefreshChat.addEventListener('click', () => refreshChatMessages({ silent: false }));
+  }
+  if (dom.btnRetryChatLoad) {
+    dom.btnRetryChatLoad.addEventListener('click', () => {
+      refreshChatMessages({ silent: false });
+      setupChatRealtime();
+    });
+  }
+  if (dom.btnNewChat) {
+    dom.btnNewChat.addEventListener('click', () => openNewChatModal());
+  }
+  if (dom.btnNewChatFromEmpty) {
+    dom.btnNewChatFromEmpty.addEventListener('click', () => openNewChatModal());
+  }
+  if (dom.chatSearchInput) {
+    dom.chatSearchInput.addEventListener('input', () => {
+      state.chatSearch = dom.chatSearchInput.value;
+      renderChatSidebar();
+    });
+  }
+  if (dom.chatFilterSwitch) {
+    dom.chatFilterSwitch.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-chat-filter]');
+      if (!btn) return;
+      state.chatFilter = btn.dataset.chatFilter || 'all';
+      dom.chatFilterSwitch.querySelectorAll('[data-chat-filter]').forEach((b) => {
+        b.classList.toggle('is-active', b === btn);
+      });
+      renderChatSidebar();
+    });
+  }
+  if (dom.chatThreadList) {
+    dom.chatThreadList.addEventListener('click', (e) => {
+      const threadBtn = e.target.closest('[data-chat-thread-key]');
+      if (threadBtn) {
+        openChatConversation({
+          memberName: threadBtn.dataset.chatMember,
+          itemId: threadBtn.dataset.chatItemId || null,
+        });
+        return;
+      }
+      const quickMemberBtn = e.target.closest('[data-chat-quick-member]');
+      if (quickMemberBtn) {
+        openChatConversation({
+          memberName: quickMemberBtn.dataset.chatQuickMember,
+          itemId: null,
+        });
+      }
+    });
+  }
+  if (dom.chatWindowHeader) {
+    dom.chatWindowHeader.addEventListener('click', (e) => {
+      if (e.target.closest('[data-chat-mobile-back]')) {
+        state.chatMobileView = 'list';
+        renderChatWindow();
+        return;
+      }
+      const switchDirect = e.target.closest('[data-chat-switch-direct]');
+      if (switchDirect) {
+        openChatConversation({ memberName: switchDirect.dataset.chatSwitchDirect, itemId: null });
+        return;
+      }
+      const linkTask = e.target.closest('[data-chat-link-task]');
+      if (linkTask) {
+        openNewChatModal({ defaultMember: linkTask.dataset.chatLinkTask, defaultItemId: '' });
+        return;
+      }
+      const openMember = e.target.closest('[data-open-member]');
+      if (openMember) {
+        openMemberDetailModal(openMember.dataset.openMember);
+      }
+    });
+  }
+  if (dom.chatTaskBanner) {
+    dom.chatTaskBanner.addEventListener('click', (e) => {
+      const editBtn = e.target.closest('[data-action="edit"]');
+      if (editBtn) openEditModal(editBtn.dataset.id);
+    });
+  }
+  if (dom.chatMessagesContainer) {
+    dom.chatMessagesContainer.addEventListener('click', (e) => {
+      const delBtn = e.target.closest('[data-chat-delete]');
+      if (delBtn) {
+        handleDeleteChatMessage(delBtn.dataset.chatDelete);
+      }
+    });
+  }
+  if (dom.chatQuickReplies) {
+    dom.chatQuickReplies.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-chat-quick]');
+      if (!chip) return;
+      handleSendChatMessage(chip.dataset.chatQuick);
+    });
+  }
+  if (dom.chatComposerForm) {
+    dom.chatComposerForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleSendChatMessage();
+    });
+  }
+  if (dom.chatMessageInput) {
+    dom.chatMessageInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        handleSendChatMessage();
+      }
+    });
+    dom.chatMessageInput.addEventListener('input', () => {
+      dom.chatMessageInput.style.height = 'auto';
+      dom.chatMessageInput.style.height = `${Math.min(120, dom.chatMessageInput.scrollHeight)}px`;
+    });
+  }
+
+  // Botón Chat de tarea desde Modal de Tarea / Incidencia
+  if (dom.btnItemOpenChat) {
+    dom.btnItemOpenChat.addEventListener('click', () => {
+      const itemId = state.editingId;
+      const item = state.items.find((i) => i.id === itemId);
+      if (!item) return;
+      const me = getCurrentChatIdentity();
+      const assignee = String(item.assignee || '').trim();
+      const isSelf =
+        assignee &&
+        me.name &&
+        assignee.toLowerCase() === me.name.toLowerCase();
+      closeItemModal();
+      if (assignee && !isSelf) {
+        openChatConversation({ memberName: assignee, itemId: item.id });
+      } else {
+        openNewChatModal({ defaultMember: '', defaultItemId: item.id });
+      }
+    });
+  }
+
+  // Botón Chat desde Ficha Individual de Miembro
+  if (dom.btnMemberDetailChat) {
+    dom.btnMemberDetailChat.addEventListener('click', () => {
+      const name = state.memberDetailName;
+      if (!name) return;
+      closeMemberDetailModal();
+      openChatConversation({ memberName: name, itemId: null });
+    });
+  }
+
+  // Modal Nuevo Chat
+  if (dom.newChatForm) {
+    dom.newChatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const memberName = dom.newChatMemberSelect?.value || '';
+      const itemId = dom.newChatTaskSelect?.value || null;
+      if (!memberName) return;
+      closeNewChatModal();
+      openChatConversation({ memberName, itemId: itemId || null });
+    });
+  }
+  if (dom.btnCloseNewChatModal) dom.btnCloseNewChatModal.addEventListener('click', closeNewChatModal);
+  if (dom.btnCancelNewChatModal) dom.btnCancelNewChatModal.addEventListener('click', closeNewChatModal);
+  if (dom.newChatModalBackdrop) {
+    dom.newChatModalBackdrop.addEventListener('click', (e) => {
+      if (e.target === dom.newChatModalBackdrop) closeNewChatModal();
+    });
+  }
+
   // Atajos de teclado
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!dom.confirmModalBackdrop.hidden) closeConfirmModal();
+      else if (dom.newChatModalBackdrop && !dom.newChatModalBackdrop.hidden) closeNewChatModal();
       else if (dom.pdfReportModalBackdrop && !dom.pdfReportModalBackdrop.hidden) closePdfReportModal();
       else if (dom.docPreviewBackdrop && !dom.docPreviewBackdrop.hidden) closeDocPreviewModal();
       else if (dom.noteModalBackdrop && !dom.noteModalBackdrop.hidden) closeNoteModal();
@@ -8031,6 +8911,7 @@ function bindEvents() {
     }
 
     const modalOpen =
+      (dom.newChatModalBackdrop && !dom.newChatModalBackdrop.hidden) ||
       (dom.pdfReportModalBackdrop && !dom.pdfReportModalBackdrop.hidden) ||
       (dom.docPreviewBackdrop && !dom.docPreviewBackdrop.hidden) ||
       (dom.noteModalBackdrop && !dom.noteModalBackdrop.hidden) ||
@@ -8047,6 +8928,7 @@ function bindEvents() {
     if (e.key.toLowerCase() === 'n') {
       e.preventDefault();
       if (state.section === 'notas') openCreateNoteModal();
+      else if (state.section === 'chat') openNewChatModal();
       else openCreateModal();
     } else if (e.key === '/' && ['tablero', 'tareas', 'incidencias'].includes(state.section)) {
       e.preventDefault();
@@ -8054,6 +8936,9 @@ function bindEvents() {
     } else if (e.key === '/' && state.section === 'notas') {
       e.preventDefault();
       dom.noteSearchInput?.focus();
+    } else if (e.key === '/' && state.section === 'chat') {
+      e.preventDefault();
+      dom.chatSearchInput?.focus();
     } else if (e.key === '/' && state.section === 'equipo') {
       e.preventDefault();
       dom.teamSearchInput.focus();

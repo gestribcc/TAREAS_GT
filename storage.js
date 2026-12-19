@@ -797,6 +797,144 @@ export async function reorderNotes(orderedIds) {
 }
 
 // ============================================================================
+// 10B. CHAT TIPO WHATSAPP EN EQUIPO (Supabase `public.chat_messages`)
+// ============================================================================
+
+function formatSupabaseChatError(error) {
+  if (!error) return 'Error desconocido en Supabase (chat_messages).';
+  const code = String(error.code || '');
+  const msg = String(error.message || '');
+  if (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    (msg.toLowerCase().includes('chat_messages') && msg.toLowerCase().includes('not'))
+  ) {
+    return 'La tabla "chat_messages" aún no existe en Supabase. Ejecuta el archivo supabase_chat.sql en el SQL Editor de Supabase.';
+  }
+  if (code === '42501') {
+    return 'Permiso denegado en "chat_messages". Ejecuta supabase_chat.sql en el SQL Editor de Supabase para conceder permisos.';
+  }
+  return `Supabase (chat_messages): ${code ? `[${code}] ` : ''}${msg || 'error inesperado'}`;
+}
+
+function mapChatFromDb(row) {
+  return {
+    id: String(row.id),
+    threadKey: String(row.thread_key || ''),
+    senderName: String(row.sender_name || ''),
+    senderEmail: String(row.sender_email || ''),
+    recipientName: String(row.recipient_name || ''),
+    recipientEmail: String(row.recipient_email || ''),
+    itemId: row.item_id ? String(row.item_id) : null,
+    itemCode: String(row.item_code || ''),
+    itemTitle: String(row.item_title || ''),
+    body: String(row.body || ''),
+    readAt: row.read_at || null,
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+function mapChatToDb(msg) {
+  return {
+    id: msg.id,
+    thread_key: msg.threadKey,
+    sender_name: msg.senderName,
+    sender_email: msg.senderEmail || '',
+    recipient_name: msg.recipientName,
+    recipient_email: msg.recipientEmail || '',
+    item_id: msg.itemId || null,
+    item_code: msg.itemCode || '',
+    item_title: msg.itemTitle || '',
+    body: msg.body,
+    read_at: msg.readAt || null,
+    created_at: msg.createdAt || new Date().toISOString(),
+  };
+}
+
+export async function getChatMessages() {
+  await requireAuth();
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .select('*')
+    .order('created_at', { ascending: true })
+    .limit(2000);
+  if (error) throw new Error(formatSupabaseChatError(error));
+  return (data || []).map(mapChatFromDb);
+}
+
+export async function sendChatMessage(messageData) {
+  await requireAuth();
+  const body = String(messageData?.body || '').trim();
+  if (!body) throw new Error('Escribe un mensaje antes de enviar.');
+  const now = new Date().toISOString();
+  const normalized = {
+    id: messageData.id || createId('msg'),
+    threadKey: String(messageData.threadKey || '').trim(),
+    senderName: String(messageData.senderName || '').trim() || 'Equipo',
+    senderEmail: String(messageData.senderEmail || '').trim().toLowerCase(),
+    recipientName: String(messageData.recipientName || '').trim() || 'Equipo',
+    recipientEmail: String(messageData.recipientEmail || '').trim().toLowerCase(),
+    itemId: messageData.itemId ? String(messageData.itemId) : null,
+    itemCode: String(messageData.itemCode || '').trim(),
+    itemTitle: String(messageData.itemTitle || '').trim(),
+    body,
+    readAt: null,
+    createdAt: now,
+  };
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .insert(mapChatToDb(normalized))
+    .select()
+    .single();
+  if (error) throw new Error(formatSupabaseChatError(error));
+  return mapChatFromDb(data);
+}
+
+export async function markChatMessagesRead(messageIds) {
+  await requireAuth();
+  if (!Array.isArray(messageIds) || messageIds.length === 0) return [];
+  const now = new Date().toISOString();
+  const { error } = await supabase
+    .from('chat_messages')
+    .update({ read_at: now })
+    .in('id', messageIds);
+  if (error) throw new Error(formatSupabaseChatError(error));
+  return messageIds;
+}
+
+export async function deleteChatMessage(id) {
+  await requireAuth();
+  const { error } = await supabase.from('chat_messages').delete().eq('id', id);
+  if (error) throw new Error(formatSupabaseChatError(error));
+  return { deleted: true, id };
+}
+
+export function subscribeChatMessages(onChange) {
+  if (!supabase || typeof supabase.channel !== 'function') return () => {};
+  try {
+    const channel = supabase
+      .channel('teamflow-chat-messages')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'chat_messages' },
+        (payload) => {
+          if (typeof onChange === 'function') onChange(payload);
+        }
+      )
+      .subscribe();
+    return () => {
+      try {
+        supabase.removeChannel(channel);
+      } catch {
+        // Ignorar limpieza de canal
+      }
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+// ============================================================================
 // 11. CONFIGURACIÓN Y EXPORTACIÓN / IMPORTACIÓN JSON
 // ============================================================================
 export async function getSettings() {
@@ -944,6 +1082,11 @@ export const storage = Object.freeze({
   saveNote,
   deleteNote,
   reorderNotes,
+  getChatMessages,
+  sendChatMessage,
+  markChatMessagesRead,
+  deleteChatMessage,
+  subscribeChatMessages,
   getSettings,
   saveSettings,
   exportSnapshot,
