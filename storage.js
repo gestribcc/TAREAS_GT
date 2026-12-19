@@ -868,7 +868,7 @@ export async function sendChatMessage(messageData) {
   if (!body) throw new Error('Escribe un mensaje antes de enviar.');
   const now = new Date().toISOString();
   const normalized = {
-    id: messageData.id || createId('msg'),
+    id: messageData.id || generateId('msg'),
     threadKey: String(messageData.threadKey || '').trim(),
     senderName: String(messageData.senderName || '').trim() || 'Equipo',
     senderEmail: String(messageData.senderEmail || '').trim().toLowerCase(),
