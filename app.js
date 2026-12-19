@@ -5169,6 +5169,10 @@ function renderChatWindow() {
         </button>
       `;
 
+    const deleteThreadBtn = isAdmin
+      ? `<button type="button" class="btn btn--danger-ghost btn--xs" data-chat-delete-thread="1" title="Eliminar toda esta conversación (solo administrador)">🗑 Borrar conversación</button>`
+      : '';
+
     dom.chatWindowHeader.innerHTML = `
       <div class="chat-window__peer">
         <button type="button" class="icon-btn chat-back-mobile" data-chat-mobile-back="1" aria-label="Volver a conversaciones">
@@ -5182,6 +5186,7 @@ function renderChatWindow() {
       </div>
       <div class="chat-window__actions">
         ${actionsHtml}
+        ${deleteThreadBtn}
       </div>
     `;
   }
@@ -5404,6 +5409,47 @@ async function handleDeleteChatMessage(msgId) {
   } catch (err) {
     showToast(err.message || 'No se pudo eliminar el mensaje.', { variant: 'error' });
   }
+}
+
+function handleDeleteChatConversation() {
+  const active = state.chatActiveThread;
+  if (!active) return;
+  if (!isCurrentUserChatAdmin()) {
+    showToast('Solo un usuario administrador puede eliminar conversaciones del chat.', { variant: 'error' });
+    return;
+  }
+  const msgs = getMessagesForActiveThread(active);
+  const titleLabel = active.displayName || active.memberName || 'esta conversación';
+  const taskSuffix = active.itemCode ? ` (${active.itemCode})` : '';
+
+  if (msgs.length === 0) {
+    state.chatActiveThread = null;
+    state.chatMobileView = 'list';
+    renderChatSection();
+    showToast('Conversación cerrada');
+    return;
+  }
+
+  openConfirmDialog({
+    title: 'Eliminar conversación de chat',
+    text: `¿Seguro que deseas borrar definitivamente la conversación con ${titleLabel}${taskSuffix}? Se eliminarán ${msgs.length} ${msgs.length === 1 ? 'mensaje' : 'mensajes'} de Supabase y no se podrán recuperar.`,
+    buttonLabel: 'Borrar conversación',
+    onConfirm: async () => {
+      try {
+        const ids = msgs.map((m) => m.id);
+        await storage.deleteChatThread(ids);
+        const idSet = new Set(ids);
+        state.chatMessages = state.chatMessages.filter((m) => !idSet.has(m.id));
+        state.chatActiveThread = null;
+        state.chatMobileView = 'list';
+        updateSidebarCounts();
+        renderChatSection();
+        showToast('Conversación eliminada');
+      } catch (err) {
+        showToast(err.message || 'No se pudo eliminar la conversación.', { variant: 'error' });
+      }
+    },
+  });
 }
 
 function openNewChatModal({ defaultMember = '', defaultItemId = '' } = {}) {
@@ -9138,6 +9184,10 @@ function bindEvents() {
       const openMember = e.target.closest('[data-open-member]');
       if (openMember) {
         openMemberDetailModal(openMember.dataset.openMember);
+        return;
+      }
+      if (e.target.closest('[data-chat-delete-thread]')) {
+        handleDeleteChatConversation();
       }
     });
   }

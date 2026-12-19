@@ -913,6 +913,18 @@ export async function deleteChatMessage(id) {
   return { deleted: true, id };
 }
 
+export async function deleteChatThread(messageIds) {
+  await requireAuth();
+  const ids = Array.isArray(messageIds) ? messageIds.filter(Boolean) : [];
+  if (ids.length === 0) return { deleted: true, count: 0 };
+  const { data, error } = await supabase.from('chat_messages').delete().in('id', ids).select('id');
+  if (error) throw new Error(formatSupabaseChatError(error));
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new Error('Solo un usuario administrador puede eliminar conversaciones del chat.');
+  }
+  return { deleted: true, count: data.length, ids: data.map((r) => String(r.id)) };
+}
+
 export function subscribeChatMessages(onChange) {
   if (!supabase || typeof supabase.channel !== 'function') return () => {};
   try {
@@ -1135,6 +1147,7 @@ export const storage = Object.freeze({
   sendChatMessage,
   markChatMessagesRead,
   deleteChatMessage,
+  deleteChatThread,
   subscribeChatMessages,
   getSettings,
   saveSettings,
