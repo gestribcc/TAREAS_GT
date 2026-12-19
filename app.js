@@ -4534,8 +4534,12 @@ function renderEstadisticasSection() {
    SECCIÓN CHAT TIPO WHATSAPP (Directo con miembro o vinculado a una tarea)
    ========================================================================== */
 
+function getLoggedInEmailClean() {
+  return String(storage.getCurrentUserEmail?.() || '').trim().toLowerCase();
+}
+
 function getCurrentChatIdentity() {
-  const email = String(state.currentUserEmail || '').trim().toLowerCase();
+  const email = getLoggedInEmailClean();
   const matchedName = resolveLoggedInMemberName();
   if (matchedName) {
     const prof = getCombinedProfiles().find(
@@ -4553,22 +4557,41 @@ function getCurrentChatIdentity() {
 function getProfileByNameOrEmail(name, email = '') {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanName = String(name || '').trim().toLowerCase();
+  const normName = normalizeSearchText(name || '');
   const profiles = getCombinedProfiles();
   if (cleanEmail) {
     const byEmail = profiles.find((p) => String(p.email || '').trim().toLowerCase() === cleanEmail);
     if (byEmail) return byEmail;
   }
   if (cleanName) {
-    const byName = profiles.find((p) => String(p.name || '').trim().toLowerCase() === cleanName);
+    const byName = profiles.find(
+      (p) =>
+        String(p.name || '').trim().toLowerCase() === cleanName ||
+        (normName && normalizeSearchText(p.name || '') === normName)
+    );
     if (byName) return byName;
   }
   return null;
 }
 
+function resolveCanonicalParticipant(name, email = '') {
+  const prof = getProfileByNameOrEmail(name, email);
+  if (prof) {
+    return {
+      name: prof.name,
+      email: String(prof.email || email || '').trim().toLowerCase(),
+    };
+  }
+  return {
+    name: String(name || '').trim() || 'Usuario',
+    email: String(email || '').trim().toLowerCase(),
+  };
+}
+
 function normalizeChatKeyToken(name, email = '') {
-  const e = String(email || '').trim().toLowerCase();
-  if (e) return e;
-  return normalizeSearchText(name || 'usuario').replace(/\s+/g, '_');
+  const resolved = resolveCanonicalParticipant(name, email);
+  if (resolved.email) return resolved.email;
+  return normalizeSearchText(resolved.name || 'usuario').replace(/\s+/g, '_');
 }
 
 function buildChatThreadKey(memberA, memberB, itemId = null) {
@@ -4578,22 +4601,66 @@ function buildChatThreadKey(memberA, memberB, itemId = null) {
   return itemId ? `task:${String(itemId)}::${pair}` : `dm:${pair}`;
 }
 
+function getCanonicalConversationKey(msg) {
+  const pA = resolveCanonicalParticipant(msg.senderName, msg.senderEmail);
+  const pB = resolveCanonicalParticipant(msg.recipientName, msg.recipientEmail);
+  return buildChatThreadKey(pA, pB, msg.itemId || null);
+}
+
+function isSameChatPerson(personA, personB) {
+  const a = resolveCanonicalParticipant(personA?.name, personA?.email);
+  const b = resolveCanonicalParticipant(personB?.name, personB?.email);
+  if (a.email && b.email && a.email === b.email) return true;
+  const na = normalizeSearchText(a.name || '');
+  const nb = normalizeSearchText(b.name || '');
+  return Boolean(na && nb && na === nb);
+}
+
+function isLegacyAnonymousSender(msg) {
+  return String(msg?.senderName || '').trim().toLowerCase() === 'yo' && !String(msg?.senderEmail || '').trim();
+}
+
 function isChatMessageFromMe(msg) {
   const me = getCurrentChatIdentity();
-  const senderEmail = String(msg.senderEmail || '').trim().toLowerCase();
-  const senderName = String(msg.senderName || '').trim().toLowerCase();
-  if (me.email && senderEmail && me.email === senderEmail) return true;
-  if (me.name && senderName && me.name.toLowerCase() === senderName) return true;
+  if (isSameChatPerson(me, { name: msg.senderName, email: msg.senderEmail })) return true;
+  if (isLegacyAnonymousSender(msg) && !isSameChatPerson(me, { name: msg.recipientName, email: msg.recipientEmail })) {
+    return true;
+  }
   return false;
 }
 
 function isChatMessageForMe(msg) {
   const me = getCurrentChatIdentity();
-  const recEmail = String(msg.recipientEmail || '').trim().toLowerCase();
-  const recName = String(msg.recipientName || '').trim().toLowerCase();
-  if (me.email && recEmail && me.email === recEmail) return true;
-  if (me.name && recName && me.name.toLowerCase() === recName) return true;
-  return false;
+  return isSameChatPerson(me, { name: msg.recipientName, email: msg.recipientEmail });
+}
+
+function getMessagesForActiveThread(active) {
+  if (!active) return [];
+  const keySet = new Set([active.threadKey, ...(active.allThreadKeys || [])].filter(Boolean));
+  const canonicalSet = new Set([active.canonicalKey, ...(active.allCanonicalKeys || [])].filter(Boolean));
+  const activeItemId = active.itemId ? String(active.itemId) : '';
+  const me = getCurrentChatIdentity();
+  const peer = { name: active.memberName, email: active.memberEmail || '' };
+
+  const matched = state.chatMessages.filter((m) => {
+    if (m.threadKey && keySet.has(m.threadKey)) return true;
+    const msgItemId = m.itemId ? String(m.itemId) : '';
+    if (msgItemId !== activeItemId) return false;
+    const msgCanonical = getCanonicalConversationKey(m);
+    if (msgCanonical && canonicalSet.has(msgCanonical)) return true;
+    const sender = { name: m.senderName, email: m.senderEmail };
+    const recipient = { name: m.recipientName, email: m.recipientEmail };
+    const directMatch =
+      (isSameChatPerson(sender, me) && isSameChatPerson(recipient, peer)) ||
+      (isSameChatPerson(sender, peer) && isSameChatPerson(recipient, me));
+    if (directMatch) return true;
+    if (isLegacyAnonymousSender(m) && isSameChatPerson(recipient, peer) && !isSameChatPerson(me, peer)) {
+      return true;
+    }
+    return false;
+  });
+
+  return matched.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
 }
 
 function getUnreadChatCount() {
@@ -4659,23 +4726,53 @@ function formatChatDateDivider(iso) {
 
 function buildChatThreadsList() {
   const threadMap = new Map();
+  const aliasToGroup = new Map();
+  const loggedEmail = getLoggedInEmailClean();
 
-  for (const msg of state.chatMessages) {
+  const sortedMsgs = [...state.chatMessages].sort((a, b) =>
+    String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+  );
+
+  for (const msg of sortedMsgs) {
     const fromMe = isChatMessageFromMe(msg);
     const forMe = isChatMessageForMe(msg);
-    // Mostrar conversaciones en las que participo (o todas si no hay coincidencia de correo aún)
-    const peerName = fromMe ? msg.recipientName : msg.senderName;
-    const peerEmail = fromMe ? msg.recipientEmail : msg.senderEmail;
-    const key = msg.threadKey;
-    if (!key) continue;
+    const peerRawName = fromMe
+      ? msg.recipientName
+      : forMe
+        ? msg.senderName
+        : isLegacyAnonymousSender(msg)
+          ? msg.recipientName
+          : msg.senderName;
+    const peerRawEmail = fromMe
+      ? msg.recipientEmail
+      : forMe
+        ? msg.senderEmail
+        : isLegacyAnonymousSender(msg)
+          ? msg.recipientEmail
+          : msg.senderEmail;
 
-    if (!threadMap.has(key)) {
+    const canonicalKey = getCanonicalConversationKey(msg);
+    const rawKey = String(msg.threadKey || '').trim();
+    const existingGroupKey =
+      (rawKey && aliasToGroup.get(`t:${rawKey}`)) ||
+      (canonicalKey && aliasToGroup.get(`c:${canonicalKey}`)) ||
+      null;
+    const groupKey = existingGroupKey || canonicalKey || rawKey;
+    if (!groupKey) continue;
+
+    if (rawKey) aliasToGroup.set(`t:${rawKey}`, groupKey);
+    if (canonicalKey) aliasToGroup.set(`c:${canonicalKey}`, groupKey);
+
+    if (!threadMap.has(groupKey)) {
       const liveItem = msg.itemId ? state.items.find((i) => i.id === msg.itemId) : null;
-      const peerProf = getProfileByNameOrEmail(peerName, peerEmail);
-      threadMap.set(key, {
-        threadKey: key,
-        memberName: peerProf?.name || peerName || 'Miembro',
-        memberEmail: peerProf?.email || peerEmail || '',
+      const peerResolved = resolveCanonicalParticipant(peerRawName, peerRawEmail);
+      threadMap.set(groupKey, {
+        canonicalKey: canonicalKey || groupKey,
+        threadKey: rawKey || canonicalKey || groupKey,
+        threadKeys: new Set(rawKey ? [rawKey] : []),
+        canonicalKeys: new Set(canonicalKey ? [canonicalKey] : []),
+        memberName: peerResolved.name || 'Miembro',
+        memberEmail: peerResolved.email || '',
         itemId: msg.itemId || null,
         itemCode: liveItem?.code || msg.itemCode || '',
         itemTitle: liveItem?.title || msg.itemTitle || '',
@@ -4686,34 +4783,63 @@ function buildChatThreadsList() {
       });
     }
 
-    const thread = threadMap.get(key);
+    const thread = threadMap.get(groupKey);
     thread.messages.push(msg);
     thread.lastMessage = msg;
-    if (fromMe || forMe) thread.participating = true;
+    if (rawKey) {
+      thread.threadKey = rawKey;
+      thread.threadKeys.add(rawKey);
+    }
+    if (canonicalKey) {
+      thread.canonicalKeys.add(canonicalKey);
+    }
+    if (fromMe || forMe) {
+      thread.participating = true;
+      const peerResolved = resolveCanonicalParticipant(peerRawName, peerRawEmail);
+      const currentIsProfile = Boolean(getProfileByNameOrEmail(thread.memberName, thread.memberEmail));
+      const nextIsProfile = Boolean(getProfileByNameOrEmail(peerResolved.name, peerResolved.email));
+      if (peerResolved.name && peerResolved.name.toLowerCase() !== 'yo' && (!currentIsProfile || nextIsProfile)) {
+        thread.memberName = peerResolved.name;
+        if (peerResolved.email) thread.memberEmail = peerResolved.email;
+      }
+    }
     if (!fromMe && forMe && !msg.readAt) {
       thread.unreadCount += 1;
     }
   }
 
   // Asegurar que el hilo actualmente abierto (aunque aún no tenga mensajes) aparezca arriba
-  if (state.chatActiveThread && !threadMap.has(state.chatActiveThread.threadKey)) {
+  if (state.chatActiveThread) {
     const active = state.chatActiveThread;
-    const liveItem = active.itemId ? state.items.find((i) => i.id === active.itemId) : null;
-    threadMap.set(active.threadKey, {
-      threadKey: active.threadKey,
-      memberName: active.memberName,
-      memberEmail: active.memberEmail || '',
-      itemId: active.itemId || null,
-      itemCode: liveItem?.code || active.itemCode || '',
-      itemTitle: liveItem?.title || active.itemTitle || '',
-      messages: [],
-      unreadCount: 0,
-      lastMessage: null,
-      participating: true,
-    });
+    const matchedGroup =
+      (active.threadKey && aliasToGroup.get(`t:${active.threadKey}`)) ||
+      (active.canonicalKey && aliasToGroup.get(`c:${active.canonicalKey}`)) ||
+      null;
+    const activeGroupKey = matchedGroup || active.canonicalKey || active.threadKey;
+    if (activeGroupKey && !threadMap.has(activeGroupKey)) {
+      const liveItem = active.itemId ? state.items.find((i) => i.id === active.itemId) : null;
+      threadMap.set(activeGroupKey, {
+        canonicalKey: activeGroupKey,
+        threadKey: active.threadKey,
+        threadKeys: new Set([active.threadKey].filter(Boolean)),
+        canonicalKeys: new Set([activeGroupKey].filter(Boolean)),
+        memberName: active.memberName,
+        memberEmail: active.memberEmail || '',
+        itemId: active.itemId || null,
+        itemCode: liveItem?.code || active.itemCode || '',
+        itemTitle: liveItem?.title || active.itemTitle || '',
+        messages: [],
+        unreadCount: 0,
+        lastMessage: null,
+        participating: true,
+      });
+    }
   }
 
-  const threads = [...threadMap.values()].filter((t) => t.participating || !state.currentUserEmail);
+  const allThreads = [...threadMap.values()];
+  const myThreads = allThreads.filter((t) => t.participating);
+  // Si el usuario tiene sesión pero no coincide aún con ningún perfil, mostrar las conversaciones existentes en vez de ocultarlas
+  const threads = myThreads.length > 0 || !loggedEmail ? (myThreads.length > 0 ? myThreads : allThreads) : allThreads;
   threads.sort((a, b) => {
     const ta = a.lastMessage?.createdAt || '9999-12-31T23:59:59Z';
     const tb = b.lastMessage?.createdAt || '9999-12-31T23:59:59Z';
@@ -4724,9 +4850,9 @@ function buildChatThreadsList() {
 
 async function markActiveThreadRead() {
   if (!state.chatActiveThread) return;
-  const key = state.chatActiveThread.threadKey;
-  const unreadIds = state.chatMessages
-    .filter((m) => m.threadKey === key && !isChatMessageFromMe(m) && isChatMessageForMe(m) && !m.readAt)
+  const threadMsgs = getMessagesForActiveThread(state.chatActiveThread);
+  const unreadIds = threadMsgs
+    .filter((m) => !isChatMessageFromMe(m) && isChatMessageForMe(m) && !m.readAt)
     .map((m) => m.id);
   if (unreadIds.length === 0) return;
 
@@ -4743,23 +4869,42 @@ async function markActiveThreadRead() {
   }
 }
 
-function openChatConversation({ memberName, itemId = null } = {}) {
+function openChatConversation({ memberName, memberEmail = '', itemId = null, threadKey = '', canonicalKey = '' } = {}) {
   const me = getCurrentChatIdentity();
-  const peerProf = getProfileByNameOrEmail(memberName);
-  const peer = {
-    name: peerProf?.name || String(memberName || '').trim() || 'Equipo',
-    email: String(peerProf?.email || '').trim().toLowerCase(),
-  };
+  const peer = resolveCanonicalParticipant(memberName, memberEmail);
   const liveItem = itemId ? state.items.find((i) => i.id === itemId) : null;
-  const threadKey = buildChatThreadKey(me, peer, liveItem ? liveItem.id : null);
+  const resolvedItemId = liveItem ? liveItem.id : itemId || null;
+  const computedCanonical = canonicalKey || buildChatThreadKey(me, peer, resolvedItemId);
+
+  // Reutilizar el hilo existente si ya hay mensajes entre ambos para esa tarea (o directo)
+  const existingThread = buildChatThreadsList().find(
+    (t) =>
+      (threadKey && (t.threadKey === threadKey || t.threadKeys?.has(threadKey))) ||
+      (canonicalKey && (t.canonicalKey === canonicalKey || t.canonicalKeys?.has(canonicalKey))) ||
+      t.canonicalKey === computedCanonical ||
+      t.canonicalKeys?.has(computedCanonical) ||
+      (t.participating &&
+        String(t.itemId || '') === String(resolvedItemId || '') &&
+        isSameChatPerson({ name: t.memberName, email: t.memberEmail }, peer))
+  );
+
+  const finalThreadKey = existingThread?.threadKey || threadKey || computedCanonical;
+  const finalCanonicalKey = existingThread?.canonicalKey || computedCanonical;
+  const allThreadKeys = new Set([finalThreadKey, threadKey, ...(existingThread?.threadKeys || [])].filter(Boolean));
+  const allCanonicalKeys = new Set(
+    [finalCanonicalKey, canonicalKey, computedCanonical, ...(existingThread?.canonicalKeys || [])].filter(Boolean)
+  );
 
   state.chatActiveThread = {
-    threadKey,
-    memberName: peer.name,
-    memberEmail: peer.email,
-    itemId: liveItem ? liveItem.id : null,
-    itemCode: liveItem ? liveItem.code : '',
-    itemTitle: liveItem ? liveItem.title : '',
+    threadKey: finalThreadKey,
+    canonicalKey: finalCanonicalKey,
+    allThreadKeys: [...allThreadKeys],
+    allCanonicalKeys: [...allCanonicalKeys],
+    memberName: existingThread?.memberName || peer.name,
+    memberEmail: existingThread?.memberEmail || peer.email,
+    itemId: resolvedItemId,
+    itemCode: liveItem?.code || existingThread?.itemCode || '',
+    itemTitle: liveItem?.title || existingThread?.itemTitle || '',
   };
   state.chatMobileView = 'thread';
 
@@ -4791,6 +4936,7 @@ function renderChatSidebar() {
     return true;
   });
 
+  const activeCanonical = state.chatActiveThread?.canonicalKey || '';
   const activeKey = state.chatActiveThread?.threadKey || '';
 
   let html = '';
@@ -4798,7 +4944,9 @@ function renderChatSidebar() {
     html += filtered
       .map((t) => {
         const colors = getAvatarColors(t.memberName);
-        const isActive = t.threadKey === activeKey;
+        const isActive =
+          (activeCanonical && (t.canonicalKey === activeCanonical || t.canonicalKeys?.has(activeCanonical))) ||
+          (activeKey && (t.threadKey === activeKey || t.threadKeys?.has(activeKey)));
         const preview = t.lastMessage
           ? `${isChatMessageFromMe(t.lastMessage) ? 'Tú: ' : ''}${t.lastMessage.body}`
           : t.itemId
@@ -4818,7 +4966,9 @@ function renderChatSidebar() {
             type="button"
             class="chat-thread-item${isActive ? ' is-active' : ''}${t.unreadCount > 0 ? ' has-unread' : ''}"
             data-chat-thread-key="${escapeHtml(t.threadKey)}"
+            data-chat-canonical-key="${escapeHtml(t.canonicalKey)}"
             data-chat-member="${escapeHtml(t.memberName)}"
+            data-chat-member-email="${escapeHtml(t.memberEmail || '')}"
             data-chat-item-id="${escapeHtml(t.itemId || '')}"
             role="listitem"
           >
@@ -4845,10 +4995,7 @@ function renderChatSidebar() {
   // Contactos rápidos del equipo para abrir un chat directo en 1 clic
   const me = getCurrentChatIdentity();
   const profiles = getCombinedProfiles().filter((p) => {
-    const isMe =
-      (me.email && p.email && p.email.toLowerCase() === me.email) ||
-      (me.name && p.name.toLowerCase() === me.name.toLowerCase());
-    if (isMe) return false;
+    if (isSameChatPerson(me, p)) return false;
     if (q) {
       return normalizeSearchText(`${p.name} ${p.role || ''} ${p.sectionUnit || ''}`).includes(q);
     }
@@ -4953,7 +5100,7 @@ function renderChatWindow() {
   }
 
   if (dom.chatMessagesContainer) {
-    const msgs = state.chatMessages.filter((m) => m.threadKey === active.threadKey);
+    const msgs = getMessagesForActiveThread(active);
     if (msgs.length === 0) {
       const hintText = active.itemId
         ? `Conversación privada con ${active.memberName} sobre ${liveItem?.code || active.itemCode}. Escribe abajo el primer mensaje.`
@@ -4999,6 +5146,11 @@ function renderChatWindow() {
       }
       dom.chatMessagesContainer.innerHTML = htmlParts.join('');
       dom.chatMessagesContainer.scrollTop = dom.chatMessagesContainer.scrollHeight;
+      requestAnimationFrame(() => {
+        if (dom.chatMessagesContainer) {
+          dom.chatMessagesContainer.scrollTop = dom.chatMessagesContainer.scrollHeight;
+        }
+      });
     }
   }
 }
@@ -5030,11 +5182,23 @@ async function refreshChatMessages({ silent = false } = {}) {
   }
 }
 
+let chatPollTimerId = null;
+function startChatAutoRefresh() {
+  if (chatPollTimerId) clearInterval(chatPollTimerId);
+  chatPollTimerId = setInterval(() => {
+    if (document.hidden || state.chatLoadError) return;
+    if (state.section === 'chat') {
+      refreshChatMessages({ silent: true });
+    }
+  }, 6000);
+}
+
 function setupChatRealtime() {
   if (typeof state.chatUnsubscribe === 'function') {
     state.chatUnsubscribe();
     state.chatUnsubscribe = null;
   }
+  startChatAutoRefresh();
   state.chatUnsubscribe = storage.subscribeChatMessages(async (payload) => {
     try {
       const prevIds = new Set(state.chatMessages.map((m) => m.id));
@@ -5066,6 +5230,7 @@ async function handleSendChatMessage(textOverride = null) {
 
   const me = getCurrentChatIdentity();
   const active = state.chatActiveThread;
+  const peer = resolveCanonicalParticipant(active.memberName, active.memberEmail);
   const liveItem = active.itemId ? state.items.find((i) => i.id === active.itemId) : null;
 
   if (textOverride === null && dom.chatMessageInput) {
@@ -5078,14 +5243,23 @@ async function handleSendChatMessage(textOverride = null) {
       threadKey: active.threadKey,
       senderName: me.name,
       senderEmail: me.email,
-      recipientName: active.memberName,
-      recipientEmail: active.memberEmail || '',
+      recipientName: peer.name || active.memberName,
+      recipientEmail: peer.email || active.memberEmail || '',
       itemId: active.itemId || null,
       itemCode: liveItem?.code || active.itemCode || '',
       itemTitle: liveItem?.title || active.itemTitle || '',
       body,
     });
     state.chatLoadError = null;
+    if (saved.threadKey) {
+      active.allThreadKeys = Array.from(new Set([...(active.allThreadKeys || []), active.threadKey, saved.threadKey]));
+    }
+    const savedCanonical = getCanonicalConversationKey(saved);
+    if (savedCanonical) {
+      active.allCanonicalKeys = Array.from(
+        new Set([...(active.allCanonicalKeys || []), active.canonicalKey, savedCanonical].filter(Boolean))
+      );
+    }
     if (!state.chatMessages.some((m) => m.id === saved.id)) {
       state.chatMessages.push(saved);
     }
@@ -8765,7 +8939,10 @@ function bindEvents() {
       const threadBtn = e.target.closest('[data-chat-thread-key]');
       if (threadBtn) {
         openChatConversation({
+          threadKey: threadBtn.dataset.chatThreadKey || '',
+          canonicalKey: threadBtn.dataset.chatCanonicalKey || '',
           memberName: threadBtn.dataset.chatMember,
+          memberEmail: threadBtn.dataset.chatMemberEmail || '',
           itemId: threadBtn.dataset.chatItemId || null,
         });
         return;
