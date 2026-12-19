@@ -1015,17 +1015,17 @@ function applySettingsToUi() {
         ? 'Sin configurar'
         : isAdmin
           ? `Administrador (${adminList.length})`
-          : 'Solo tus chats y notas';
+          : 'Solo tus datos privados';
   }
   if (dom.settingAdminEmailsHint) {
     if (adminList.length === 0) {
       dom.settingAdminEmailsHint.textContent = loggedEmail
-        ? `Sesión actual: ${loggedEmail}. Aún no hay administradores configurados: añade tu correo para activar el modo administrador y ver todos los chats y notas.`
+        ? `Sesión actual: ${loggedEmail}. Aún no hay administradores configurados: añade tu correo para activar el modo administrador y ver todos los chats, notas y calendarios.`
         : 'Aún no hay administradores configurados. Añade al menos un correo administrador.';
     } else if (isAdmin) {
-      dom.settingAdminEmailsHint.textContent = `Sesión actual: ${loggedEmail} (Administrador). Puedes ver todos los chats y notas del equipo y editar esta lista.`;
+      dom.settingAdminEmailsHint.textContent = `Sesión actual: ${loggedEmail} (Administrador). Puedes ver todos los chats, notas y calendarios del equipo y editar esta lista.`;
     } else {
-      dom.settingAdminEmailsHint.textContent = `Sesión actual: ${loggedEmail || 'usuario autenticado'}. Solo verás tus propias notas y los chats en los que intervienes. Solo un administrador configurado puede modificar esta lista.`;
+      dom.settingAdminEmailsHint.textContent = `Sesión actual: ${loggedEmail || 'usuario autenticado'}. Solo verás tu propio calendario, tus notas y los chats en los que intervienes. Solo un administrador configurado puede modificar esta lista.`;
     }
   }
 }
@@ -1108,12 +1108,18 @@ function updateSidebarCounts() {
   ).length;
   const activeNotesCount = getVisibleNotes().filter((n) => !n.archived).length;
   const myMemberName = resolveLoggedInMemberName();
-  const calDatedOpenCount = state.items.filter(
-    (i) =>
-      i.dueDate &&
-      i.status !== 'resuelto' &&
-      (!myMemberName || String(i.assignee || '').toLowerCase() === myMemberName.toLowerCase())
-  ).length;
+  const isAdmin = isCurrentUserChatAdmin();
+  const calDatedOpenCount =
+    !isAdmin && !myMemberName
+      ? 0
+      : state.items.filter(
+          (i) =>
+            i.dueDate &&
+            i.status !== 'resuelto' &&
+            (myMemberName
+              ? String(i.assignee || '').toLowerCase() === myMemberName.toLowerCase()
+              : isAdmin)
+        ).length;
   const unreadChatCount = getUnreadChatCount();
   const profiles = getCombinedProfiles();
   const externalCount = profiles.filter((p) => p.kind === 'colaborador').length;
@@ -1833,9 +1839,11 @@ function renderTeamSheets() {
           <button type="button" class="btn btn--secondary btn--sm" data-member-pdf="${escapeHtml(profile.name)}" title="Descargar informe PDF de las tareas de ${escapeHtml(profile.name)}">
             📄 PDF
           </button>
-          <button type="button" class="btn btn--secondary btn--sm" data-open-member-calendar="${escapeHtml(profile.name)}" title="Abrir calendario de tareas asignadas">
-            📅 Calendario
-          </button>
+          ${
+            canCurrentUserViewCalendarFor(profile.name)
+              ? `<button type="button" class="btn btn--secondary btn--sm" data-open-member-calendar="${escapeHtml(profile.name)}" title="Abrir calendario de tareas asignadas">📅 Calendario</button>`
+              : ''
+          }
           <button type="button" class="btn btn--ghost btn--sm" data-open-member="${escapeHtml(profile.name)}">
             Ver ficha →
           </button>
@@ -2286,9 +2294,12 @@ function renderResumenCalendarWidget() {
   const todayDate = parseLocalIsoDate(todayIso);
   const monday = getMondayOfWeek(todayDate);
   const myName = resolveLoggedInMemberName();
+  const isAdmin = isCurrentUserChatAdmin();
   const scopedItems = myName
     ? state.items.filter((i) => String(i.assignee || '').toLowerCase() === myName.toLowerCase())
-    : state.items;
+    : isAdmin
+      ? state.items
+      : [];
 
   const datedOpen = scopedItems.filter(
     (i) => i.status !== 'resuelto' && /^\d{4}-\d{2}-\d{2}$/.test(String(i.dueDate || ''))
@@ -2296,7 +2307,11 @@ function renderResumenCalendarWidget() {
   const dueTodayCount = datedOpen.filter((i) => i.dueDate === todayIso).length;
 
   if (dom.dashCalendarSubtitle) {
-    const scopeLabel = myName ? `Tu semana (L–V) · ${myName}` : 'Semana laborable del equipo (L–V)';
+    const scopeLabel = myName
+      ? `Tu semana (L–V) · ${myName}`
+      : isAdmin
+        ? 'Semana laborable del equipo (L–V)'
+        : 'Tu calendario privado (vincula tu correo en Equipo)';
     dom.dashCalendarSubtitle.textContent =
       dueTodayCount > 0
         ? `${scopeLabel} · ${dueTodayCount} ${dueTodayCount === 1 ? 'vence hoy' : 'vencen hoy'}`
@@ -3342,13 +3357,37 @@ function resolveLoggedInMemberName() {
   return match ? match.name : null;
 }
 
+const CALENDAR_UNLINKED_SENTINEL = '__unlinked__';
+
+function canCurrentUserViewCalendarFor(memberName) {
+  if (isCurrentUserChatAdmin()) return true;
+  const target = String(memberName || '').trim();
+  if (!target || target === 'all' || target === CALENDAR_UNLINKED_SENTINEL) return false;
+  const myName = resolveLoggedInMemberName();
+  if (!myName) return false;
+  return myName.toLowerCase() === target.toLowerCase();
+}
+
 function ensureCalendarMemberSelection() {
   const profiles = getCombinedProfiles();
   const names = profiles.map((p) => p.name);
+  const myName = resolveLoggedInMemberName();
+  const isAdmin = isCurrentUserChatAdmin();
+
+  if (!isAdmin) {
+    if (myName && names.includes(myName)) {
+      state.calendarMember = myName;
+    } else if (myName) {
+      state.calendarMember = myName;
+    } else {
+      state.calendarMember = CALENDAR_UNLINKED_SENTINEL;
+    }
+    return state.calendarMember;
+  }
+
   if (state.calendarMember && (state.calendarMember === 'all' || names.includes(state.calendarMember))) {
     return state.calendarMember;
   }
-  const myName = resolveLoggedInMemberName();
   if (myName && names.includes(myName)) {
     state.calendarMember = myName;
   } else if (names.length > 0) {
@@ -3919,6 +3958,8 @@ function buildCalendarHtml({ focusDateIso, mode = 'month', items, assigneeName =
 
 function getCalendarScopedItems() {
   const member = ensureCalendarMemberSelection();
+  if (member === CALENDAR_UNLINKED_SENTINEL) return [];
+  if (!isCurrentUserChatAdmin() && !canCurrentUserViewCalendarFor(member)) return [];
   return state.items.filter((item) => {
     if (member && member !== 'all') {
       if (String(item.assignee || '').toLowerCase() !== member.toLowerCase()) return false;
@@ -3939,29 +3980,45 @@ function renderCalendarSection() {
   const profiles = getCombinedProfiles();
   const selectedMember = ensureCalendarMemberSelection();
   const myName = resolveLoggedInMemberName();
+  const isAdmin = isCurrentUserChatAdmin();
+  const isUnlinked = selectedMember === CALENDAR_UNLINKED_SENTINEL;
 
   if (dom.calendarMemberSelect) {
-    const options = [
-      '<option value="all">Todo el equipo (vista conjunta)</option>',
-      ...profiles.map((p) => {
-        const isMe = myName && p.name.toLowerCase() === myName.toLowerCase();
-        const rolePart = p.sectionUnit ? ` · ${p.sectionUnit}` : p.role ? ` · ${p.role}` : '';
-        return `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}${isMe ? ' (Tú)' : ''}${escapeHtml(rolePart)}</option>`;
-      }),
-    ];
-    dom.calendarMemberSelect.innerHTML = options.join('');
-    dom.calendarMemberSelect.value = selectedMember;
+    if (isAdmin) {
+      const options = [
+        '<option value="all">Todo el equipo (vista conjunta)</option>',
+        ...profiles.map((p) => {
+          const isMe = myName && p.name.toLowerCase() === myName.toLowerCase();
+          const rolePart = p.sectionUnit ? ` · ${p.sectionUnit}` : p.role ? ` · ${p.role}` : '';
+          return `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}${isMe ? ' (Tú)' : ''}${escapeHtml(rolePart)}</option>`;
+        }),
+      ];
+      dom.calendarMemberSelect.innerHTML = options.join('');
+      dom.calendarMemberSelect.disabled = false;
+      dom.calendarMemberSelect.value = selectedMember;
+    } else {
+      const myProf = myName ? profiles.find((p) => p.name.toLowerCase() === myName.toLowerCase()) : null;
+      const rolePart = myProf?.sectionUnit ? ` · ${myProf.sectionUnit}` : myProf?.role ? ` · ${myProf.role}` : '';
+      const label = isUnlinked
+        ? `Calendario privado (${getLoggedInEmailClean() || 'sin ficha vinculada'})`
+        : `${selectedMember} (Tu calendario privado)${rolePart}`;
+      dom.calendarMemberSelect.innerHTML = `<option value="${escapeHtml(selectedMember)}">${escapeHtml(label)}</option>`;
+      dom.calendarMemberSelect.value = selectedMember;
+      dom.calendarMemberSelect.disabled = true;
+    }
   }
 
   if (dom.btnCalendarMyTasks) {
-    dom.btnCalendarMyTasks.hidden = !myName || selectedMember === myName;
+    dom.btnCalendarMyTasks.hidden = !isAdmin || !myName || selectedMember === myName;
   }
 
-  const allMemberItems = state.items.filter(
-    (item) =>
-      selectedMember === 'all' ||
-      String(item.assignee || '').toLowerCase() === String(selectedMember || '').toLowerCase()
-  );
+  const allMemberItems = isUnlinked
+    ? []
+    : state.items.filter(
+        (item) =>
+          selectedMember === 'all' ||
+          String(item.assignee || '').toLowerCase() === String(selectedMember || '').toLowerCase()
+      );
   const datedTotal = allMemberItems.filter((i) => /^\d{4}-\d{2}-\d{2}$/.test(String(i.dueDate || ''))).length;
   const openCount = allMemberItems.filter((i) => i.status !== 'resuelto').length;
   const overdueCount = allMemberItems.filter((i) => isOverdue(i)).length;
@@ -3969,7 +4026,11 @@ function renderCalendarSection() {
   const undatedCount = allMemberItems.length - datedTotal;
 
   if (dom.calendarKpisStrip) {
-    const whoLabel = selectedMember === 'all' ? 'Todo el equipo' : selectedMember;
+    const whoLabel = isUnlinked
+      ? 'Sin ficha vinculada'
+      : selectedMember === 'all'
+        ? 'Todo el equipo'
+        : selectedMember;
     const f = state.calendarStatusFilter;
     dom.calendarKpisStrip.innerHTML = `
       <div class="cal-kpi cal-kpi--interactive${f === 'all' ? ' is-active-filter' : ''}" data-cal-kpi-filter="all" role="button" tabindex="0" title="Mostrar todas las tareas del calendario">
@@ -3997,6 +4058,20 @@ function renderCalendarSection() {
         <strong class="cal-kpi__val">${undatedCount}</strong>
       </div>
     `;
+  }
+
+  if (isUnlinked && dom.calendarBoardContainer) {
+    const email = getLoggedInEmailClean();
+    dom.calendarBoardContainer.innerHTML = `
+      <div class="notes-empty-state" style="padding:36px 24px">
+        <div class="notes-empty-state__icon" aria-hidden="true">🔒</div>
+        <h3 class="notes-empty-state__title">Tu calendario es privado</h3>
+        <p class="notes-empty-state__desc">
+          El correo de sesión <strong>${escapeHtml(email || 'actual')}</strong> aún no está asociado a ninguna ficha del equipo. Pide al administrador que añada tu correo en tu ficha de <strong>Equipo</strong> para ver tus tareas en el calendario.
+        </p>
+      </div>
+    `;
+    return;
   }
 
   const filteredItems = getCalendarScopedItems();
@@ -7128,6 +7203,12 @@ function renderMemberDetailModalContent(memberName) {
     return true;
   });
 
+  const canSeeMemberCal = canCurrentUserViewCalendarFor(profile.name);
+  if (state.memberDetailView === 'calendar' && !canSeeMemberCal) {
+    state.memberDetailView = 'list';
+  }
+  updateMemberDetailViewButtons();
+
   if (state.memberDetailView === 'calendar') {
     dom.memberDetailList.innerHTML = buildCalendarHtml({
       focusDateIso: state.memberCalendarFocusDate,
@@ -7253,8 +7334,11 @@ function renderMemberDetailModalContent(memberName) {
 }
 
 function updateMemberDetailViewButtons() {
+  const canSeeCal = canCurrentUserViewCalendarFor(state.memberDetailName);
   const mode = ['list', 'kanban', 'calendar'].includes(state.memberDetailView)
-    ? state.memberDetailView
+    ? state.memberDetailView === 'calendar' && !canSeeCal
+      ? 'list'
+      : state.memberDetailView
     : 'list';
   if (dom.btnMemberViewList) {
     dom.btnMemberViewList.classList.toggle('is-active', mode === 'list');
@@ -7265,6 +7349,7 @@ function updateMemberDetailViewButtons() {
     dom.btnMemberViewKanban.setAttribute('aria-pressed', String(mode === 'kanban'));
   }
   if (dom.btnMemberViewCalendar) {
+    dom.btnMemberViewCalendar.hidden = !canSeeCal;
     dom.btnMemberViewCalendar.classList.toggle('is-active', mode === 'calendar');
     dom.btnMemberViewCalendar.setAttribute('aria-pressed', String(mode === 'calendar'));
   }
@@ -7274,7 +7359,10 @@ function openMemberDetailModal(memberName, initialView = null) {
   state.memberDetailName = memberName;
   state.memberDetailTaskFilter = 'all';
   if (initialView && ['list', 'kanban', 'calendar'].includes(initialView)) {
-    state.memberDetailView = initialView;
+    state.memberDetailView =
+      initialView === 'calendar' && !canCurrentUserViewCalendarFor(memberName) ? 'list' : initialView;
+  } else if (state.memberDetailView === 'calendar' && !canCurrentUserViewCalendarFor(memberName)) {
+    state.memberDetailView = 'list';
   }
   document
     .querySelectorAll('[data-member-task-filter]')
@@ -7868,7 +7956,12 @@ function bindEvents() {
       openCreateNoteModal();
     } else if (state.section === 'chat') {
       openNewChatModal();
-    } else if (state.section === 'calendario' && state.calendarMember && state.calendarMember !== 'all') {
+    } else if (
+      state.section === 'calendario' &&
+      state.calendarMember &&
+      state.calendarMember !== 'all' &&
+      state.calendarMember !== CALENDAR_UNLINKED_SENTINEL
+    ) {
       openCreateModal({ defaultAssignee: state.calendarMember });
     } else {
       openCreateModal();
@@ -8274,6 +8367,10 @@ function bindEvents() {
   document.querySelectorAll('[data-member-view]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextView = btn.dataset.memberView;
+      if (nextView === 'calendar' && !canCurrentUserViewCalendarFor(state.memberDetailName)) {
+        showToast('Solo el propio usuario o un administrador puede consultar este calendario.', { variant: 'error' });
+        return;
+      }
       state.memberDetailView = ['list', 'kanban', 'calendar'].includes(nextView) ? nextView : 'list';
       updateMemberDetailViewButtons();
       if (state.memberDetailName) renderMemberDetailModalContent(state.memberDetailName);
@@ -8285,6 +8382,10 @@ function bindEvents() {
   // ========================================================================
   if (dom.calendarMemberSelect) {
     dom.calendarMemberSelect.addEventListener('change', () => {
+      if (!isCurrentUserChatAdmin()) {
+        renderCalendarSection();
+        return;
+      }
       state.calendarMember = dom.calendarMemberSelect.value;
       renderCalendarSection();
     });
@@ -8318,6 +8419,10 @@ function bindEvents() {
   if (dom.btnExportCalendarIcs) {
     dom.btnExportCalendarIcs.addEventListener('click', () => {
       const member = ensureCalendarMemberSelection();
+      if (member === CALENDAR_UNLINKED_SENTINEL) {
+        showToast('Vincula tu correo a tu ficha de Equipo para exportar tu calendario.', { variant: 'error' });
+        return;
+      }
       const label = member === 'all' ? 'equipo' : member;
       exportCalendarToIcs(getCalendarScopedItems(), label);
     });
