@@ -63,6 +63,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   workspaceTagline: 'Gestión operativa de equipo',
   compactCards: false,
   theme: 'esmeralda-nordica',
+  adminEmails: [],
 });
 
 // ============================================================================
@@ -937,31 +938,76 @@ export function subscribeChatMessages(onChange) {
 // ============================================================================
 // 11. CONFIGURACIÓN Y EXPORTACIÓN / IMPORTACIÓN JSON
 // ============================================================================
+function normalizeAdminEmails(raw) {
+  const list = Array.isArray(raw)
+    ? raw
+    : String(raw || '')
+        .split(/[\s,;]+/)
+        .filter(Boolean);
+  const seen = new Set();
+  const clean = [];
+  for (const entry of list) {
+    const email = String(entry || '').trim().toLowerCase();
+    if (!email || !email.includes('@') || seen.has(email)) continue;
+    seen.add(email);
+    clean.push(email);
+  }
+  return clean;
+}
+
 export async function getSettings() {
   await requireAuth();
   const { data, error } = await supabase.from('settings').select('*').eq('id', 1).single();
-  if (error || !data) return { ...DEFAULT_SETTINGS };
+  if (error || !data) return { ...DEFAULT_SETTINGS, adminEmails: [] };
   return {
     defaultView: data.default_view || 'kanban',
     workspaceName: data.workspace_name || 'TeamFlow',
     workspaceTagline: data.workspace_tagline || 'Gestión operativa de equipo',
     compactCards: Boolean(data.compact_cards),
     theme: APP_THEMES.includes(data.theme) ? data.theme : 'esmeralda-nordica',
+    adminEmails: normalizeAdminEmails(data.admin_emails),
   };
 }
 
 export async function saveSettings(patch) {
   await requireAuth();
   const current = await getSettings();
-  const merged = { ...current, ...patch };
-  await supabase.from('settings').upsert({
+  const wantsAdminUpdate = Object.prototype.hasOwnProperty.call(patch || {}, 'adminEmails');
+  const merged = {
+    ...current,
+    ...patch,
+    adminEmails: wantsAdminUpdate ? normalizeAdminEmails(patch.adminEmails) : current.adminEmails,
+  };
+  const basePayload = {
     id: 1,
     default_view: merged.defaultView,
     workspace_name: merged.workspaceName,
     workspace_tagline: merged.workspaceTagline,
     compact_cards: merged.compactCards,
     theme: merged.theme,
-  });
+  };
+  const fullPayload = {
+    ...basePayload,
+    admin_emails: merged.adminEmails,
+  };
+
+  const { error } = await supabase.from('settings').upsert(fullPayload);
+  if (error) {
+    const code = String(error.code || '');
+    const msg = String(error.message || '').toLowerCase();
+    const missingAdminCol = code === '42703' || code === 'PGRST204' || msg.includes('admin_emails');
+    if (missingAdminCol) {
+      if (wantsAdminUpdate) {
+        throw new Error(
+          'Falta actualizar Supabase para guardar administradores. Ejecuta el archivo supabase_chat.sql actualizado en el SQL Editor de Supabase.'
+        );
+      }
+      const { error: fallbackErr } = await supabase.from('settings').upsert(basePayload);
+      if (fallbackErr) throw new Error(fallbackErr.message || 'No se pudieron guardar las preferencias.');
+    } else {
+      throw new Error(error.message || 'No se pudieron guardar las preferencias.');
+    }
+  }
   return merged;
 }
 

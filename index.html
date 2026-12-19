@@ -1372,7 +1372,10 @@
             <aside class="chat-sidebar" aria-label="Conversaciones del equipo">
               <header class="chat-sidebar__header">
                 <div class="chat-sidebar__title-row">
-                  <h2 class="chat-sidebar__title">Chats</h2>
+                  <div class="chat-sidebar__title-wrap">
+                    <h2 class="chat-sidebar__title">Chats</h2>
+                    <span class="chat-admin-pill" id="chatAdminModeBadge" hidden title="Modo administrador: ves todas las conversaciones del equipo">Admin · Todos</span>
+                  </div>
                   <div class="chat-sidebar__header-actions">
                     <button type="button" id="btnRefreshChat" class="icon-btn" title="Actualizar mensajes" aria-label="Actualizar mensajes">
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1602,6 +1605,40 @@
                   La descarga HTML genera un archivo autocontenido (CSS, JS y datos actuales). Todos los cambios se sincronizan en tiempo real con Supabase.
                 </p>
               </div>
+            </article>
+
+            <article class="panel-card">
+              <header class="panel-card__header">
+                <div>
+                  <h2 class="panel-card__title">Privacidad y administradores del Chat</h2>
+                  <p class="panel-card__subtitle">
+                    Solo los correos configurados aquí pueden ver todas las conversaciones del equipo. El resto de usuarios solo verán los chats en los que intervienen.
+                  </p>
+                </div>
+                <span class="pill-tag" id="settingsAdminRoleBadge">Sin configurar</span>
+              </header>
+              <form id="chatAdminSettingsForm" class="panel-card__body settings-form">
+                <div class="form-field">
+                  <div class="form-label-row">
+                    <label for="settingAdminEmails" class="form-label">Correos de usuarios administradores</label>
+                    <button type="button" id="btnAddMyAdminEmail" class="btn btn--ghost btn--xs" title="Añadir tu correo de sesión actual a la lista">
+                      + Añadir mi correo actual
+                    </button>
+                  </div>
+                  <textarea
+                    id="settingAdminEmails"
+                    class="textarea"
+                    rows="3"
+                    placeholder="Un correo por línea o separados por comas (ej. administrador@dip-caceres.es)"
+                  ></textarea>
+                  <p class="form-hint" id="settingAdminEmailsHint">
+                    Sesión actual: comprobando...
+                  </p>
+                </div>
+                <div class="settings-form__actions">
+                  <button type="submit" id="btnSaveAdminEmails" class="btn btn--primary">Guardar administradores</button>
+                </div>
+              </form>
             </article>
           </div>
         </section>

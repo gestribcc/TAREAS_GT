@@ -427,6 +427,12 @@ const dom = {
   settingWorkspaceTagline: $('settingWorkspaceTagline'),
   settingDefaultView: $('settingDefaultView'),
   settingCompactCards: $('settingCompactCards'),
+  chatAdminSettingsForm: $('chatAdminSettingsForm'),
+  settingAdminEmails: $('settingAdminEmails'),
+  settingAdminEmailsHint: $('settingAdminEmailsHint'),
+  settingsAdminRoleBadge: $('settingsAdminRoleBadge'),
+  btnAddMyAdminEmail: $('btnAddMyAdminEmail'),
+  btnSaveAdminEmails: $('btnSaveAdminEmails'),
   settingsItemsCount: $('settingsItemsCount'),
   settingsProfilesCount: $('settingsProfilesCount'),
   settingsEntitiesCount: $('settingsEntitiesCount'),
@@ -608,6 +614,7 @@ const dom = {
   chatSetupBannerMsg: $('chatSetupBannerMsg'),
   btnRetryChatLoad: $('btnRetryChatLoad'),
   chatAppShell: $('chatAppShell'),
+  chatAdminModeBadge: $('chatAdminModeBadge'),
   btnRefreshChat: $('btnRefreshChat'),
   btnNewChat: $('btnNewChat'),
   btnNewChatFromEmpty: $('btnNewChatFromEmpty'),
@@ -984,6 +991,43 @@ function applySettingsToUi() {
   dom.settingWorkspaceTagline.value = state.settings.workspaceTagline || '';
   dom.settingDefaultView.value = state.settings.defaultView || 'kanban';
   dom.settingCompactCards.checked = Boolean(state.settings.compactCards);
+
+  const adminList = Array.isArray(state.settings.adminEmails) ? state.settings.adminEmails : [];
+  const loggedEmail = getLoggedInEmailClean();
+  const isAdmin = isCurrentUserChatAdmin();
+  const canEdit = canEditAdminEmailsSetting();
+
+  if (dom.settingAdminEmails) {
+    dom.settingAdminEmails.value = adminList.join('\n');
+    dom.settingAdminEmails.disabled = !canEdit;
+  }
+  if (dom.btnAddMyAdminEmail) {
+    dom.btnAddMyAdminEmail.disabled = !canEdit || !loggedEmail;
+    dom.btnAddMyAdminEmail.hidden = !canEdit;
+  }
+  if (dom.btnSaveAdminEmails) {
+    dom.btnSaveAdminEmails.disabled = !canEdit;
+    dom.btnSaveAdminEmails.hidden = !canEdit;
+  }
+  if (dom.settingsAdminRoleBadge) {
+    dom.settingsAdminRoleBadge.textContent =
+      adminList.length === 0
+        ? 'Sin configurar'
+        : isAdmin
+          ? `Administrador (${adminList.length})`
+          : 'Solo tus chats';
+  }
+  if (dom.settingAdminEmailsHint) {
+    if (adminList.length === 0) {
+      dom.settingAdminEmailsHint.textContent = loggedEmail
+        ? `Sesión actual: ${loggedEmail}. Aún no hay administradores configurados: añade tu correo para activar el modo administrador y supervisar todos los chats.`
+        : 'Aún no hay administradores configurados. Añade al menos un correo administrador.';
+    } else if (isAdmin) {
+      dom.settingAdminEmailsHint.textContent = `Sesión actual: ${loggedEmail} (Administrador). Puedes ver todos los chats del equipo y editar esta lista.`;
+    } else {
+      dom.settingAdminEmailsHint.textContent = `Sesión actual: ${loggedEmail || 'usuario autenticado'}. Solo verás los chats en los que intervienes. Solo un administrador configurado puede modificar esta lista.`;
+    }
+  }
 }
 
 function syncEntityFilterPills() {
@@ -4538,6 +4582,19 @@ function getLoggedInEmailClean() {
   return String(storage.getCurrentUserEmail?.() || '').trim().toLowerCase();
 }
 
+function isCurrentUserChatAdmin() {
+  const email = getLoggedInEmailClean();
+  if (!email) return false;
+  const admins = Array.isArray(state.settings?.adminEmails) ? state.settings.adminEmails : [];
+  return admins.some((a) => String(a || '').trim().toLowerCase() === email);
+}
+
+function canEditAdminEmailsSetting() {
+  const admins = Array.isArray(state.settings?.adminEmails) ? state.settings.adminEmails : [];
+  if (admins.length === 0) return true;
+  return isCurrentUserChatAdmin();
+}
+
 function getCurrentChatIdentity() {
   const email = getLoggedInEmailClean();
   const matchedName = resolveLoggedInMemberName();
@@ -4616,17 +4673,9 @@ function isSameChatPerson(personA, personB) {
   return Boolean(na && nb && na === nb);
 }
 
-function isLegacyAnonymousSender(msg) {
-  return String(msg?.senderName || '').trim().toLowerCase() === 'yo' && !String(msg?.senderEmail || '').trim();
-}
-
 function isChatMessageFromMe(msg) {
   const me = getCurrentChatIdentity();
-  if (isSameChatPerson(me, { name: msg.senderName, email: msg.senderEmail })) return true;
-  if (isLegacyAnonymousSender(msg) && !isSameChatPerson(me, { name: msg.recipientName, email: msg.recipientEmail })) {
-    return true;
-  }
-  return false;
+  return isSameChatPerson(me, { name: msg.senderName, email: msg.senderEmail });
 }
 
 function isChatMessageForMe(msg) {
@@ -4634,8 +4683,16 @@ function isChatMessageForMe(msg) {
   return isSameChatPerson(me, { name: msg.recipientName, email: msg.recipientEmail });
 }
 
+function canCurrentUserSeeMessage(msg) {
+  if (isCurrentUserChatAdmin()) return true;
+  return isChatMessageFromMe(msg) || isChatMessageForMe(msg);
+}
+
 function getMessagesForActiveThread(active) {
   if (!active) return [];
+  const isAdmin = isCurrentUserChatAdmin();
+  if (active.isSupervision && !isAdmin) return [];
+
   const keySet = new Set([active.threadKey, ...(active.allThreadKeys || [])].filter(Boolean));
   const canonicalSet = new Set([active.canonicalKey, ...(active.allCanonicalKeys || [])].filter(Boolean));
   const activeItemId = active.itemId ? String(active.itemId) : '';
@@ -4643,19 +4700,19 @@ function getMessagesForActiveThread(active) {
   const peer = { name: active.memberName, email: active.memberEmail || '' };
 
   const matched = state.chatMessages.filter((m) => {
+    if (!canCurrentUserSeeMessage(m)) return false;
     if (m.threadKey && keySet.has(m.threadKey)) return true;
     const msgItemId = m.itemId ? String(m.itemId) : '';
     if (msgItemId !== activeItemId) return false;
     const msgCanonical = getCanonicalConversationKey(m);
     if (msgCanonical && canonicalSet.has(msgCanonical)) return true;
-    const sender = { name: m.senderName, email: m.senderEmail };
-    const recipient = { name: m.recipientName, email: m.recipientEmail };
-    const directMatch =
-      (isSameChatPerson(sender, me) && isSameChatPerson(recipient, peer)) ||
-      (isSameChatPerson(sender, peer) && isSameChatPerson(recipient, me));
-    if (directMatch) return true;
-    if (isLegacyAnonymousSender(m) && isSameChatPerson(recipient, peer) && !isSameChatPerson(me, peer)) {
-      return true;
+    if (!active.isSupervision) {
+      const sender = { name: m.senderName, email: m.senderEmail };
+      const recipient = { name: m.recipientName, email: m.recipientEmail };
+      const directMatch =
+        (isSameChatPerson(sender, me) && isSameChatPerson(recipient, peer)) ||
+        (isSameChatPerson(sender, peer) && isSameChatPerson(recipient, me));
+      if (directMatch) return true;
     }
     return false;
   });
@@ -4727,29 +4784,18 @@ function formatChatDateDivider(iso) {
 function buildChatThreadsList() {
   const threadMap = new Map();
   const aliasToGroup = new Map();
-  const loggedEmail = getLoggedInEmailClean();
+  const isAdmin = isCurrentUserChatAdmin();
 
-  const sortedMsgs = [...state.chatMessages].sort((a, b) =>
-    String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
-  );
+  const visibleMsgs = state.chatMessages
+    .filter((msg) => canCurrentUserSeeMessage(msg))
+    .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
 
-  for (const msg of sortedMsgs) {
+  for (const msg of visibleMsgs) {
     const fromMe = isChatMessageFromMe(msg);
     const forMe = isChatMessageForMe(msg);
-    const peerRawName = fromMe
-      ? msg.recipientName
-      : forMe
-        ? msg.senderName
-        : isLegacyAnonymousSender(msg)
-          ? msg.recipientName
-          : msg.senderName;
-    const peerRawEmail = fromMe
-      ? msg.recipientEmail
-      : forMe
-        ? msg.senderEmail
-        : isLegacyAnonymousSender(msg)
-          ? msg.recipientEmail
-          : msg.senderEmail;
+    const senderResolved = resolveCanonicalParticipant(msg.senderName, msg.senderEmail);
+    const recipientResolved = resolveCanonicalParticipant(msg.recipientName, msg.recipientEmail);
+    const peerResolved = fromMe ? recipientResolved : senderResolved;
 
     const canonicalKey = getCanonicalConversationKey(msg);
     const rawKey = String(msg.threadKey || '').trim();
@@ -4765,7 +4811,6 @@ function buildChatThreadsList() {
 
     if (!threadMap.has(groupKey)) {
       const liveItem = msg.itemId ? state.items.find((i) => i.id === msg.itemId) : null;
-      const peerResolved = resolveCanonicalParticipant(peerRawName, peerRawEmail);
       threadMap.set(groupKey, {
         canonicalKey: canonicalKey || groupKey,
         threadKey: rawKey || canonicalKey || groupKey,
@@ -4773,6 +4818,9 @@ function buildChatThreadsList() {
         canonicalKeys: new Set(canonicalKey ? [canonicalKey] : []),
         memberName: peerResolved.name || 'Miembro',
         memberEmail: peerResolved.email || '',
+        participantA: senderResolved,
+        participantB: recipientResolved,
+        displayName: peerResolved.name || 'Miembro',
         itemId: msg.itemId || null,
         itemCode: liveItem?.code || msg.itemCode || '',
         itemTitle: liveItem?.title || msg.itemTitle || '',
@@ -4780,6 +4828,7 @@ function buildChatThreadsList() {
         unreadCount: 0,
         lastMessage: null,
         participating: false,
+        isSupervision: false,
       });
     }
 
@@ -4795,7 +4844,6 @@ function buildChatThreadsList() {
     }
     if (fromMe || forMe) {
       thread.participating = true;
-      const peerResolved = resolveCanonicalParticipant(peerRawName, peerRawEmail);
       const currentIsProfile = Boolean(getProfileByNameOrEmail(thread.memberName, thread.memberEmail));
       const nextIsProfile = Boolean(getProfileByNameOrEmail(peerResolved.name, peerResolved.email));
       if (peerResolved.name && peerResolved.name.toLowerCase() !== 'yo' && (!currentIsProfile || nextIsProfile)) {
@@ -4808,8 +4856,21 @@ function buildChatThreadsList() {
     }
   }
 
+  // Etiquetar hilos supervisados por administrador donde el admin no interviene
+  for (const thread of threadMap.values()) {
+    if (!thread.participating) {
+      thread.isSupervision = true;
+      const nameA = thread.participantA?.name || 'Usuario';
+      const nameB = thread.participantB?.name || 'Usuario';
+      thread.displayName = nameA.toLowerCase() === nameB.toLowerCase() ? nameA : `${nameA} ↔ ${nameB}`;
+    } else {
+      thread.isSupervision = false;
+      thread.displayName = thread.memberName;
+    }
+  }
+
   // Asegurar que el hilo actualmente abierto (aunque aún no tenga mensajes) aparezca arriba
-  if (state.chatActiveThread) {
+  if (state.chatActiveThread && (!state.chatActiveThread.isSupervision || isAdmin)) {
     const active = state.chatActiveThread;
     const matchedGroup =
       (active.threadKey && aliasToGroup.get(`t:${active.threadKey}`)) ||
@@ -4825,21 +4886,24 @@ function buildChatThreadsList() {
         canonicalKeys: new Set([activeGroupKey].filter(Boolean)),
         memberName: active.memberName,
         memberEmail: active.memberEmail || '',
+        participantA: active.participantA || null,
+        participantB: active.participantB || null,
+        displayName: active.displayName || active.memberName,
         itemId: active.itemId || null,
         itemCode: liveItem?.code || active.itemCode || '',
         itemTitle: liveItem?.title || active.itemTitle || '',
         messages: [],
         unreadCount: 0,
         lastMessage: null,
-        participating: true,
+        participating: !active.isSupervision,
+        isSupervision: Boolean(active.isSupervision),
       });
     }
   }
 
   const allThreads = [...threadMap.values()];
-  const myThreads = allThreads.filter((t) => t.participating);
-  // Si el usuario tiene sesión pero no coincide aún con ningún perfil, mostrar las conversaciones existentes en vez de ocultarlas
-  const threads = myThreads.length > 0 || !loggedEmail ? (myThreads.length > 0 ? myThreads : allThreads) : allThreads;
+  // Regla de privacidad: solo los administradores ven todos los chats; el resto solo los suyos
+  const threads = isAdmin ? allThreads : allThreads.filter((t) => t.participating);
   threads.sort((a, b) => {
     const ta = a.lastMessage?.createdAt || '9999-12-31T23:59:59Z';
     const tb = b.lastMessage?.createdAt || '9999-12-31T23:59:59Z';
@@ -4849,7 +4913,7 @@ function buildChatThreadsList() {
 }
 
 async function markActiveThreadRead() {
-  if (!state.chatActiveThread) return;
+  if (!state.chatActiveThread || state.chatActiveThread.isSupervision) return;
   const threadMsgs = getMessagesForActiveThread(state.chatActiveThread);
   const unreadIds = threadMsgs
     .filter((m) => !isChatMessageFromMe(m) && isChatMessageForMe(m) && !m.readAt)
@@ -4888,6 +4952,12 @@ function openChatConversation({ memberName, memberEmail = '', itemId = null, thr
         isSameChatPerson({ name: t.memberName, email: t.memberEmail }, peer))
   );
 
+  const isSupervision = Boolean(existingThread && existingThread.isSupervision);
+  if (isSupervision && !isCurrentUserChatAdmin()) {
+    showToast('Solo un administrador puede consultar conversaciones en las que no interviene.', { variant: 'error' });
+    return;
+  }
+
   const finalThreadKey = existingThread?.threadKey || threadKey || computedCanonical;
   const finalCanonicalKey = existingThread?.canonicalKey || computedCanonical;
   const allThreadKeys = new Set([finalThreadKey, threadKey, ...(existingThread?.threadKeys || [])].filter(Boolean));
@@ -4902,6 +4972,10 @@ function openChatConversation({ memberName, memberEmail = '', itemId = null, thr
     allCanonicalKeys: [...allCanonicalKeys],
     memberName: existingThread?.memberName || peer.name,
     memberEmail: existingThread?.memberEmail || peer.email,
+    participantA: existingThread?.participantA || null,
+    participantB: existingThread?.participantB || null,
+    displayName: existingThread?.displayName || peer.name,
+    isSupervision,
     itemId: resolvedItemId,
     itemCode: liveItem?.code || existingThread?.itemCode || '',
     itemTitle: liveItem?.title || existingThread?.itemTitle || '',
@@ -4915,11 +4989,18 @@ function openChatConversation({ memberName, memberEmail = '', itemId = null, thr
   }
 
   markActiveThreadRead();
-  setTimeout(() => dom.chatMessageInput?.focus(), 40);
+  if (!isSupervision) {
+    setTimeout(() => dom.chatMessageInput?.focus(), 40);
+  }
 }
 
 function renderChatSidebar() {
   if (!dom.chatThreadList) return;
+  const isAdmin = isCurrentUserChatAdmin();
+  if (dom.chatAdminModeBadge) {
+    dom.chatAdminModeBadge.hidden = !isAdmin;
+  }
+
   const allThreads = buildChatThreadsList();
   const q = normalizeSearchText(state.chatSearch);
 
@@ -4929,7 +5010,7 @@ function renderChatSidebar() {
     if (state.chatFilter === 'unread' && t.unreadCount === 0) return false;
     if (q) {
       const hay = normalizeSearchText(
-        `${t.memberName} ${t.itemCode} ${t.itemTitle} ${t.lastMessage?.body || ''}`
+        `${t.displayName || t.memberName} ${t.memberName} ${t.itemCode} ${t.itemTitle} ${t.lastMessage?.body || ''}`
       );
       if (!hay.includes(q)) return false;
     }
@@ -4943,12 +5024,13 @@ function renderChatSidebar() {
   if (filtered.length > 0) {
     html += filtered
       .map((t) => {
+        const shownName = t.displayName || t.memberName;
         const colors = getAvatarColors(t.memberName);
         const isActive =
           (activeCanonical && (t.canonicalKey === activeCanonical || t.canonicalKeys?.has(activeCanonical))) ||
           (activeKey && (t.threadKey === activeKey || t.threadKeys?.has(activeKey)));
         const preview = t.lastMessage
-          ? `${isChatMessageFromMe(t.lastMessage) ? 'Tú: ' : ''}${t.lastMessage.body}`
+          ? `${isChatMessageFromMe(t.lastMessage) ? 'Tú: ' : t.isSupervision ? `${t.lastMessage.senderName}: ` : ''}${t.lastMessage.body}`
           : t.itemId
             ? `Nuevo chat sobre ${t.itemCode}`
             : 'Sin mensajes aún · escribe el primero';
@@ -4956,6 +5038,9 @@ function renderChatSidebar() {
         const taskTag = t.itemId
           ? `<span class="chat-thread__task-tag" title="${escapeHtml(`${t.itemCode} · ${t.itemTitle}`)}">📋 ${escapeHtml(t.itemCode || 'Tarea')}</span>`
           : '<span class="chat-thread__direct-tag">Directo</span>';
+        const supervisionTag = t.isSupervision
+          ? '<span class="chat-thread__supervision-tag" title="Conversación entre otros miembros del equipo">Supervisión</span>'
+          : '';
         const unreadPill =
           t.unreadCount > 0
             ? `<span class="chat-unread-badge">${t.unreadCount}</span>`
@@ -4975,10 +5060,10 @@ function renderChatSidebar() {
             <span class="avatar avatar--sm" style="background:${colors.bg};color:${colors.fg}" aria-hidden="true">${escapeHtml(getInitials(t.memberName))}</span>
             <div class="chat-thread-item__body">
               <div class="chat-thread-item__top">
-                <strong class="chat-thread-item__name">${escapeHtml(t.memberName)}</strong>
+                <strong class="chat-thread-item__name">${escapeHtml(shownName)}</strong>
                 <span class="chat-thread-item__time">${escapeHtml(timeStr)}</span>
               </div>
-              <div class="chat-thread-item__tags">${taskTag}</div>
+              <div class="chat-thread-item__tags">${taskTag}${supervisionTag}</div>
               <div class="chat-thread-item__bottom">
                 <span class="chat-thread-item__preview">${escapeHtml(preview)}</span>
                 ${unreadPill}
@@ -4989,7 +5074,7 @@ function renderChatSidebar() {
       })
       .join('');
   } else {
-    html += `<div class="chat-sidebar-empty">No hay conversaciones con este filtro.</div>`;
+    html += `<div class="chat-sidebar-empty">${isAdmin ? 'No hay conversaciones con este filtro.' : 'Aún no tienes conversaciones en este filtro. Elige a un miembro del equipo abajo para iniciar un chat.'}</div>`;
   }
 
   // Contactos rápidos del equipo para abrir un chat directo en 1 clic
@@ -5034,7 +5119,13 @@ function renderChatSidebar() {
 
 function renderChatWindow() {
   if (!dom.chatEmptyState || !dom.chatActivePane) return;
-  const active = state.chatActiveThread;
+  let active = state.chatActiveThread;
+  const isAdmin = isCurrentUserChatAdmin();
+
+  if (active && active.isSupervision && !isAdmin) {
+    state.chatActiveThread = null;
+    active = null;
+  }
 
   if (dom.chatAppShell) {
     dom.chatAppShell.classList.toggle('is-mobile-thread', Boolean(active) && state.chatMobileView === 'thread');
@@ -5049,15 +5140,34 @@ function renderChatWindow() {
   dom.chatEmptyState.hidden = true;
   dom.chatActivePane.hidden = false;
 
+  const isSupervision = Boolean(active.isSupervision);
   const peerProf = getProfileByNameOrEmail(active.memberName, active.memberEmail);
   const colors = getAvatarColors(active.memberName);
-  const peerRole = [peerProf?.role, peerProf?.sectionUnit].filter(Boolean).join(' · ') || 'Miembro del equipo';
+  const peerRole = isSupervision
+    ? 'Modo supervisión (administrador · solo lectura)'
+    : [peerProf?.role, peerProf?.sectionUnit].filter(Boolean).join(' · ') || 'Miembro del equipo';
   const liveItem = active.itemId ? state.items.find((i) => i.id === active.itemId) : null;
 
+  if (dom.chatQuickReplies) dom.chatQuickReplies.hidden = isSupervision;
+  if (dom.chatComposerForm) dom.chatComposerForm.hidden = isSupervision;
+
   if (dom.chatWindowHeader) {
-    const switchBtn = active.itemId
-      ? `<button type="button" class="btn btn--secondary btn--xs" data-chat-switch-direct="${escapeHtml(active.memberName)}" title="Cambiar al chat directo general con ${escapeHtml(active.memberName)}">💬 Chat directo</button>`
-      : `<button type="button" class="btn btn--emerald-ghost btn--xs" data-chat-link-task="${escapeHtml(active.memberName)}" title="Abrir un chat con ${escapeHtml(active.memberName)} vinculado a una tarea">+ Vincular tarea</button>`;
+    const headerTitle = active.displayName || active.memberName;
+    const actionsHtml = isSupervision
+      ? `
+        ${active.participantA?.name ? `<button type="button" class="btn btn--secondary btn--xs" data-chat-switch-direct="${escapeHtml(active.participantA.name)}" title="Abrir tu chat directo con ${escapeHtml(active.participantA.name)}">💬 ${escapeHtml(active.participantA.name.split(' ')[0])}</button>` : ''}
+        ${active.participantB?.name && active.participantB.name !== active.participantA?.name ? `<button type="button" class="btn btn--secondary btn--xs" data-chat-switch-direct="${escapeHtml(active.participantB.name)}" title="Abrir tu chat directo con ${escapeHtml(active.participantB.name)}">💬 ${escapeHtml(active.participantB.name.split(' ')[0])}</button>` : ''}
+      `
+      : `
+        ${
+          active.itemId
+            ? `<button type="button" class="btn btn--secondary btn--xs" data-chat-switch-direct="${escapeHtml(active.memberName)}" title="Cambiar al chat directo general con ${escapeHtml(active.memberName)}">💬 Chat directo</button>`
+            : `<button type="button" class="btn btn--emerald-ghost btn--xs" data-chat-link-task="${escapeHtml(active.memberName)}" title="Abrir un chat con ${escapeHtml(active.memberName)} vinculado a una tarea">+ Vincular tarea</button>`
+        }
+        <button type="button" class="btn btn--ghost btn--xs" data-open-member="${escapeHtml(active.memberName)}" title="Abrir ficha de ${escapeHtml(active.memberName)}">
+          Ver ficha
+        </button>
+      `;
 
     dom.chatWindowHeader.innerHTML = `
       <div class="chat-window__peer">
@@ -5066,15 +5176,12 @@ function renderChatWindow() {
         </button>
         <span class="avatar avatar--sm" style="background:${colors.bg};color:${colors.fg}" aria-hidden="true">${escapeHtml(getInitials(active.memberName))}</span>
         <div class="chat-window__peer-info">
-          <strong class="chat-window__peer-name">${escapeHtml(active.memberName)}</strong>
+          <strong class="chat-window__peer-name">${escapeHtml(headerTitle)}</strong>
           <span class="chat-window__peer-meta">${escapeHtml(peerRole)}</span>
         </div>
       </div>
       <div class="chat-window__actions">
-        ${switchBtn}
-        <button type="button" class="btn btn--ghost btn--xs" data-open-member="${escapeHtml(active.memberName)}" title="Abrir ficha de ${escapeHtml(active.memberName)}">
-          Ver ficha
-        </button>
+        ${actionsHtml}
       </div>
     `;
   }
@@ -5107,13 +5214,15 @@ function renderChatWindow() {
         : `Chat directo con ${active.memberName} (sin tarea vinculada). Escribe abajo tu primer mensaje.`;
       dom.chatMessagesContainer.innerHTML = `
         <div class="chat-thread-welcome">
-          <span>🔒 Mensajes guardados en Supabase</span>
+          <span>🔒 Mensajes privados guardados en Supabase</span>
           <p>${escapeHtml(hintText)}</p>
         </div>
       `;
     } else {
       let lastDateKey = '';
       const htmlParts = [];
+      const firstSenderRef = isSupervision ? { name: msgs[0].senderName, email: msgs[0].senderEmail } : null;
+
       for (const m of msgs) {
         const dKey = String(m.createdAt || '').slice(0, 10);
         if (dKey && dKey !== lastDateKey) {
@@ -5121,19 +5230,24 @@ function renderChatWindow() {
           htmlParts.push(`<div class="chat-date-divider"><span>${escapeHtml(formatChatDateDivider(m.createdAt))}</span></div>`);
         }
         const mine = isChatMessageFromMe(m);
+        const alignRight = isSupervision
+          ? !isSameChatPerson(firstSenderRef, { name: m.senderName, email: m.senderEmail })
+          : mine;
         const timeText = formatChatTimeShort(m.createdAt);
         const tickHtml = mine
           ? `<span class="chat-bubble__ticks${m.readAt ? ' is-read' : ''}" title="${m.readAt ? 'Leído' : 'Enviado'}">${m.readAt ? '✓✓' : '✓'}</span>`
           : '';
-        const deleteBtn = mine
+        const canDelete = mine || isAdmin;
+        const deleteBtn = canDelete
           ? `<button type="button" class="chat-bubble__del" data-chat-delete="${escapeHtml(m.id)}" title="Eliminar mensaje" aria-label="Eliminar mensaje">×</button>`
           : '';
         const formattedBody = escapeHtml(m.body).replace(/\n/g, '<br>');
+        const showSenderHeader = isSupervision || !mine;
 
         htmlParts.push(`
-          <div class="chat-msg-row ${mine ? 'is-mine' : 'is-theirs'}">
-            <div class="chat-bubble ${mine ? 'chat-bubble--mine' : 'chat-bubble--theirs'}">
-              ${!mine ? `<div class="chat-bubble__sender">${escapeHtml(m.senderName)}</div>` : ''}
+          <div class="chat-msg-row ${alignRight ? 'is-mine' : 'is-theirs'}">
+            <div class="chat-bubble ${alignRight ? 'chat-bubble--mine' : 'chat-bubble--theirs'}">
+              ${showSenderHeader ? `<div class="chat-bubble__sender">${escapeHtml(m.senderName)}</div>` : ''}
               <div class="chat-bubble__text">${formattedBody}</div>
               <div class="chat-bubble__meta">
                 ${deleteBtn}
@@ -5223,7 +5337,7 @@ function setupChatRealtime() {
 }
 
 async function handleSendChatMessage(textOverride = null) {
-  if (!state.chatActiveThread) return;
+  if (!state.chatActiveThread || state.chatActiveThread.isSupervision) return;
   const raw = textOverride !== null ? String(textOverride) : dom.chatMessageInput?.value || '';
   const body = raw.trim();
   if (!body) return;
@@ -7698,6 +7812,50 @@ function bindEvents() {
       showToast(error.message, { variant: 'error' });
     }
   });
+
+  if (dom.btnAddMyAdminEmail) {
+    dom.btnAddMyAdminEmail.addEventListener('click', () => {
+      const myEmail = getLoggedInEmailClean();
+      if (!myEmail || !dom.settingAdminEmails) return;
+      const existing = dom.settingAdminEmails.value
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      if (!existing.includes(myEmail)) {
+        existing.push(myEmail);
+        dom.settingAdminEmails.value = existing.join('\n');
+      }
+      dom.settingAdminEmails.focus();
+    });
+  }
+
+  if (dom.chatAdminSettingsForm) {
+    dom.chatAdminSettingsForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!canEditAdminEmailsSetting()) {
+        showToast('Solo un administrador configurado puede modificar esta lista.', { variant: 'error' });
+        return;
+      }
+      const raw = dom.settingAdminEmails?.value || '';
+      const emails = raw
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s && s.includes('@'));
+      try {
+        state.settings = await storage.saveSettings({ adminEmails: emails });
+        applySettingsToUi();
+        await refreshChatMessages({ silent: true });
+        renderAll();
+        showToast(
+          emails.length > 0
+            ? `Administradores del chat guardados (${emails.length})`
+            : 'Lista de administradores vaciada'
+        );
+      } catch (error) {
+        showToast(error.message || 'No se pudieron guardar los administradores.', { variant: 'error' });
+      }
+    });
+  }
 
   dom.btnSettingsDownloadHtml.addEventListener('click', handleDownloadStandaloneHtml);
   dom.btnSettingsExport.addEventListener('click', handleExportJson);
