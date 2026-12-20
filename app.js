@@ -294,6 +294,8 @@ const dom = {
   navCountEquipo: $('navCountEquipo'),
   navCountColaboradores: $('navCountColaboradores'),
   navCountEntidades: $('navCountEntidades'),
+  navGroupSistema: $('navGroupSistema'),
+  navConfiguracion: $('navConfiguracion'),
 
   // Cabecera
   pageEyebrow: $('pageEyebrow'),
@@ -1036,8 +1038,36 @@ function syncEntityFilterPills() {
   });
 }
 
+function isCurrentUserServiceChief() {
+  const email = getLoggedInEmailClean();
+  if (!email) return false;
+  const profiles = getCombinedProfiles();
+  return profiles.some(
+    (p) =>
+      p.positionLevel === 'jefe_servicio' &&
+      String(p.email || '').trim().toLowerCase() === email
+  );
+}
+
+function updateSettingsNavVisibility() {
+  const isChief = isCurrentUserServiceChief();
+  if (dom.navGroupSistema) dom.navGroupSistema.hidden = !isChief;
+  if (dom.navConfiguracion) dom.navConfiguracion.hidden = !isChief;
+  if (!isChief && state.section === 'configuracion') {
+    setActiveSection('resumen');
+  }
+}
+
 function setActiveSection(sectionKey) {
   if (!SECTION_META[sectionKey]) return;
+  if (sectionKey === 'configuracion' && !isCurrentUserServiceChief()) {
+    showToast('Solo el Jefe de Servicio puede acceder a la pantalla de Configuración.', { variant: 'error' });
+    if (state.section === 'configuracion') {
+      sectionKey = 'resumen';
+    } else {
+      return;
+    }
+  }
   const prevSection = state.section;
   state.section = sectionKey;
 
@@ -1081,12 +1111,15 @@ function setActiveSection(sectionKey) {
   dom.sectionEquipo.hidden = sectionKey !== 'equipo';
   dom.sectionColaboradores.hidden = sectionKey !== 'colaboradores';
   dom.sectionEntidades.hidden = sectionKey !== 'entidades';
-  dom.sectionConfiguracion.hidden = sectionKey !== 'configuracion';
+  dom.sectionConfiguracion.hidden = sectionKey !== 'configuracion' || !isCurrentUserServiceChief();
 
   // Ocultar filtro redundante de tipo cuando ya estamos dentro de Tareas o Incidencias
   dom.filterTypeGroup.hidden = sectionKey !== 'tablero';
 
   renderAll();
+  if (sectionKey === 'chat') {
+    refreshChatMessages({ silent: true });
+  }
 }
 
 function openMobileSidebar() {
@@ -5847,6 +5880,10 @@ function handleQuickMemberPdf(memberName, statusFilter = 'all') {
    ========================================================================== */
 
 function renderSettingsSection() {
+  if (!isCurrentUserServiceChief()) {
+    if (dom.sectionConfiguracion) dom.sectionConfiguracion.hidden = true;
+    return;
+  }
   dom.settingsItemsCount.textContent = String(state.items.length);
   dom.settingsProfilesCount.textContent = String(getCombinedProfiles().length);
   if (dom.settingsEntitiesCount) dom.settingsEntitiesCount.textContent = String(state.entities.length);
@@ -5859,6 +5896,7 @@ function renderSettingsSection() {
 
 function renderAll() {
   updateSidebarCounts();
+  updateSettingsNavVisibility();
 
   if (state.section === 'resumen') {
     renderResumenSection();
@@ -7974,6 +8012,10 @@ function bindEvents() {
   // Configuración
   dom.settingsForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!isCurrentUserServiceChief()) {
+      showToast('Solo el Jefe de Servicio puede modificar la configuración.', { variant: 'error' });
+      return;
+    }
     try {
       state.settings = await storage.saveSettings({
         workspaceName: dom.settingWorkspaceName.value.trim() || 'TeamFlow',
@@ -7992,6 +8034,7 @@ function bindEvents() {
 
   if (dom.btnAddMyAdminEmail) {
     dom.btnAddMyAdminEmail.addEventListener('click', () => {
+      if (!isCurrentUserServiceChief()) return;
       const myEmail = getLoggedInEmailClean();
       if (!myEmail || !dom.settingAdminEmails) return;
       const existing = dom.settingAdminEmails.value
@@ -8009,8 +8052,8 @@ function bindEvents() {
   if (dom.chatAdminSettingsForm) {
     dom.chatAdminSettingsForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!canEditAdminEmailsSetting()) {
-        showToast('Solo un administrador configurado puede modificar esta lista.', { variant: 'error' });
+      if (!isCurrentUserServiceChief() || !canEditAdminEmailsSetting()) {
+        showToast('Solo el Jefe de Servicio puede modificar los administradores.', { variant: 'error' });
         return;
       }
       const raw = dom.settingAdminEmails?.value || '';
