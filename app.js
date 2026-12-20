@@ -1180,6 +1180,7 @@ function updateSidebarCounts() {
         ).length;
   const unreadChatCount = getUnreadChatCount();
   const profiles = getCombinedProfiles();
+  const visibleTeamProfiles = getVisibleTeamProfiles();
   const externalCount = profiles.filter((p) => p.kind === 'colaborador').length;
 
   dom.navCountResumen.textContent = String(total);
@@ -1192,7 +1193,7 @@ function updateSidebarCounts() {
     dom.navCountChat.textContent = String(unreadChatCount);
     dom.navCountChat.classList.toggle('has-unread', unreadChatCount > 0);
   }
-  dom.navCountEquipo.textContent = String(profiles.length);
+  dom.navCountEquipo.textContent = String(visibleTeamProfiles.length);
   dom.navCountColaboradores.textContent = String(externalCount);
   if (dom.navCountEntidades) dom.navCountEntidades.textContent = String(state.entities.length);
 }
@@ -1694,8 +1695,58 @@ function getAssignmentModeLabel(mode) {
   return ASSIGNMENT_MODE_META[mode]?.label || 'Titular / Fijo';
 }
 
+function getLoggedInUserProfile() {
+  const email = getLoggedInEmailClean();
+  if (!email) return null;
+  return (
+    getCombinedProfiles().find(
+      (p) => String(p.email || '').trim().toLowerCase() === email
+    ) || null
+  );
+}
+
+function getLoggedInUserSections() {
+  const prof = getLoggedInUserProfile();
+  if (!prof) return [];
+  const sections = [];
+  const main = String(prof.sectionUnit || '').trim();
+  if (main && main !== 'Apoyo transversal' && main !== 'Sin sección') {
+    sections.push(main);
+  }
+  if (Array.isArray(prof.collaboratingSections)) {
+    for (const s of prof.collaboratingSections) {
+      const clean = String(s || '').trim();
+      if (clean && clean !== 'Apoyo transversal' && clean !== 'Sin sección' && !sections.includes(clean)) {
+        sections.push(clean);
+      }
+    }
+  }
+  return sections;
+}
+
+function getVisibleTeamProfiles() {
+  const allProfiles = getCombinedProfiles();
+  if (isCurrentUserServiceChief()) return allProfiles;
+  const userSections = getLoggedInUserSections();
+  if (userSections.length === 0) return [];
+  return allProfiles.filter((profile) => {
+    if (profile.positionLevel === 'jefe_servicio') return false;
+    const inMain = userSections.includes(String(profile.sectionUnit || '').trim());
+    const inCollab =
+      Array.isArray(profile.collaboratingSections) &&
+      profile.collaboratingSections.some((s) => userSections.includes(String(s || '').trim()));
+    return inMain || inCollab;
+  });
+}
+
 function renderOrgHierarchyBanner(allProfiles) {
   if (!dom.orgHierarchyBanner) return;
+  if (!isCurrentUserServiceChief()) {
+    dom.orgHierarchyBanner.hidden = true;
+    dom.orgHierarchyBanner.innerHTML = '';
+    return;
+  }
+  dom.orgHierarchyBanner.hidden = false;
 
   const serviceChief = allProfiles.find((p) => p.positionLevel === 'jefe_servicio');
   const countInSection = (sec) =>
@@ -1773,17 +1824,35 @@ function renderOrgHierarchyBanner(allProfiles) {
 
 function renderTeamSheets() {
   const allProfiles = getCombinedProfiles();
+  const isChief = isCurrentUserServiceChief();
   renderOrgHierarchyBanner(allProfiles);
 
+  if (dom.teamFilterSection) {
+    dom.teamFilterSection.hidden = !isChief;
+    if (!isChief) {
+      state.teamFilterSection = 'all';
+      dom.teamFilterSection.value = 'all';
+    }
+  }
+  if (dom.teamFilterLevel) {
+    const chiefOpt = dom.teamFilterLevel.querySelector('option[value="jefe_servicio"]');
+    if (chiefOpt) chiefOpt.hidden = !isChief;
+    if (!isChief && state.teamFilterLevel === 'jefe_servicio') {
+      state.teamFilterLevel = 'all';
+      dom.teamFilterLevel.value = 'all';
+    }
+  }
+
+  const baseProfiles = getVisibleTeamProfiles();
   const query = state.teamSearch.trim().toLowerCase();
-  const sectionFilter = state.teamFilterSection;
+  const sectionFilter = isChief ? state.teamFilterSection : 'all';
   const levelFilter = state.teamFilterLevel;
   const mode = state.teamFilterMode;
 
-  const profiles = allProfiles.filter((profile) => {
+  const profiles = baseProfiles.filter((profile) => {
     // La ficha y tareas del Jefe de Servicio solo se muestran al pulsar su botón específico
     if (profile.positionLevel === 'jefe_servicio') {
-      if (levelFilter !== 'jefe_servicio') return false;
+      if (!isChief || levelFilter !== 'jefe_servicio') return false;
     }
 
     const stats = getMemberStats(profile.name);
@@ -1811,9 +1880,12 @@ function renderTeamSheets() {
   dom.memberSheetsGrid.innerHTML = '';
 
   if (profiles.length === 0) {
+    const emptyMsg = !isChief && getLoggedInUserSections().length === 0
+      ? 'No tienes ninguna sección asignada en tu ficha, por lo que no hay fichas de equipo visibles.'
+      : 'No se encontraron fichas de miembros con los filtros actuales.';
     dom.memberSheetsGrid.innerHTML = `
       <div class="panel-card" style="grid-column: 1 / -1; padding: 36px; text-align: center; color: var(--text-muted);">
-        No se encontraron fichas de miembros con los filtros actuales.
+        ${escapeHtml(emptyMsg)}
       </div>
     `;
     return;
