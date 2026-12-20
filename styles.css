@@ -3382,6 +3382,12 @@ code {
   background: var(--emerald-soft-hover);
 }
 
+.org-tree__root-btn.is-selected {
+  border-color: var(--emerald);
+  background: var(--emerald-soft-hover);
+  box-shadow: 0 0 0 2px var(--emerald-soft);
+}
+
 .org-tree__sections {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

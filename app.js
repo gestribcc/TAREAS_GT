@@ -1653,11 +1653,14 @@ function renderOrgHierarchyBanner(allProfiles) {
   const serviceChief = allProfiles.find((p) => p.positionLevel === 'jefe_servicio');
   const countInSection = (sec) =>
     allProfiles.filter(
-      (p) => p.sectionUnit === sec || (Array.isArray(p.collaboratingSections) && p.collaboratingSections.includes(sec))
+      (p) =>
+        p.positionLevel !== 'jefe_servicio' &&
+        (p.sectionUnit === sec || (Array.isArray(p.collaboratingSections) && p.collaboratingSections.includes(sec)))
     ).length;
   const adminCount = allProfiles.filter((p) => p.positionLevel === 'administrativo').length;
   const hasOrgFilter =
     state.teamFilterSection !== 'all' || state.teamFilterLevel !== 'all' || state.teamFilterMode !== 'all';
+  const chiefActive = state.teamFilterLevel === 'jefe_servicio';
 
   const branches = [
     {
@@ -1679,7 +1682,7 @@ function renderOrgHierarchyBanner(allProfiles) {
 
   dom.orgHierarchyBanner.innerHTML = `
     <div class="org-tree__top">
-      <button type="button" class="org-tree__root-btn" data-org-filter-level="jefe_servicio" title="Filtrar Jefe de Servicio">
+      <button type="button" class="org-tree__root-btn${chiefActive ? ' is-selected' : ''}" data-org-filter-level="jefe_servicio" title="Ver ficha y tareas del Jefe de Servicio" aria-pressed="${chiefActive}">
         <span class="org-level-badge org-level-badge--jefe_servicio">Jefe de Servicio</span>
         <span>${escapeHtml(serviceChief ? serviceChief.name : 'Sin titular asignado')}</span>
       </button>
@@ -1731,6 +1734,11 @@ function renderTeamSheets() {
   const mode = state.teamFilterMode;
 
   const profiles = allProfiles.filter((profile) => {
+    // La ficha y tareas del Jefe de Servicio solo se muestran al pulsar su botón específico
+    if (profile.positionLevel === 'jefe_servicio') {
+      if (levelFilter !== 'jefe_servicio') return false;
+    }
+
     const stats = getMemberStats(profile.name);
     if (sectionFilter !== 'all') {
       const inMain = profile.sectionUnit === sectionFilter;
