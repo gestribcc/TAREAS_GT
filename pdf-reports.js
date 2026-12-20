@@ -53,6 +53,7 @@ const PDF_COLORS = {
   emeraldDark: [0.02, 0.37, 0.27],   // #065f46
   emeraldSoft: [0.92, 0.99, 0.96],   // #ecfdf5
   emeraldBorder: [0.65, 0.91, 0.80], // #a7e8cc
+  black: [0.02, 0.02, 0.03],         // #050508
   slate900: [0.06, 0.09, 0.16],      // #0f172a
   slate700: [0.20, 0.25, 0.33],      // #334155
   slate500: [0.39, 0.45, 0.55],      // #64748b
@@ -713,6 +714,49 @@ function drawSummaryTable(pdf, { columns, rows }) {
   pdf.cursorY += 12;
 }
 
+function drawTasksLegend(pdf) {
+  const x = pdf.marginX;
+  const y = pdf.cursorY;
+  const isPortrait = pdf.width < 650;
+  const fontSize = isPortrait ? 6.6 : 7.0;
+  const sq = 6.5;
+
+  let cx = x;
+  pdf.text('Código:', cx, y + 7, { size: fontSize, font: 'F2', color: PDF_COLORS.slate500 });
+  cx += measureTextWidth('Código:', fontSize, 'F2') + 4;
+
+  pdf.text('Tarea', cx, y + 7, { size: fontSize, font: 'F4', color: PDF_COLORS.black });
+  cx += measureTextWidth('Tarea', fontSize, 'F4') + 4;
+
+  pdf.text('/', cx, y + 7, { size: fontSize, font: 'F1', color: PDF_COLORS.slate400 });
+  cx += measureTextWidth('/', fontSize, 'F1') + 4;
+
+  pdf.text('Incidencia', cx, y + 7, { size: fontSize, font: 'F4', color: PDF_COLORS.critica });
+  cx += measureTextWidth('Incidencia', fontSize, 'F4') + 12;
+
+  pdf.text('|', cx, y + 7, { size: fontSize, font: 'F1', color: PDF_COLORS.slate400 });
+  cx += 10;
+
+  pdf.text('Prioridad:', cx, y + 7, { size: fontSize, font: 'F2', color: PDF_COLORS.slate500 });
+  cx += measureTextWidth('Prioridad:', fontSize, 'F2') + 5;
+
+  const prioItems = [
+    { key: 'critica', label: 'Crítica', color: PDF_COLORS.critica },
+    { key: 'alta', label: 'Alta', color: PDF_COLORS.alta },
+    { key: 'media', label: 'Media', color: PDF_COLORS.media },
+    { key: 'baja', label: 'Baja', color: PDF_COLORS.baja },
+  ];
+
+  for (const p of prioItems) {
+    pdf.rect(cx, y + 1.4, sq, sq, { fill: p.color, radius: 1.4 });
+    cx += sq + 3.5;
+    pdf.text(p.label, cx, y + 7, { size: fontSize, font: 'F1', color: PDF_COLORS.slate700 });
+    cx += measureTextWidth(p.label, fontSize, 'F1') + 9;
+  }
+
+  pdf.cursorY = y + 13;
+}
+
 function drawTasksTable(pdf, items, {
   showAssignee = false,
   includeDescriptions = true,
@@ -736,19 +780,17 @@ function drawTasksTable(pdf, items, {
     return;
   }
 
-  // Calcular anchos de columna proporcionales según orientación y si mostramos Responsable
-  const codeW = isPortrait ? 44 : 58;
-  const typeW = isPortrait ? 40 : 58;
-  const assigneeW = showAssignee ? (isPortrait ? 68 : 112) : 0;
-  const entityW = isPortrait ? (showAssignee ? 72 : 86) : 124;
-  const prioW = isPortrait ? 44 : 58;
-  const statusW = isPortrait ? 58 : 74;
-  const dueW = isPortrait ? 50 : 66;
-  const titleW = Math.max(120, totalW - codeW - typeW - assigneeW - entityW - prioW - statusW - dueW);
+  // Anchos compactos sin columna TIPO y con cuadradito de prioridad para maximizar TAREA / DETALLE
+  const codeW = isPortrait ? 44 : 56;
+  const assigneeW = showAssignee ? (isPortrait ? 62 : 104) : 0;
+  const entityW = isPortrait ? (showAssignee ? 64 : 74) : 108;
+  const prioW = isPortrait ? 28 : 34;
+  const statusW = isPortrait ? 52 : 68;
+  const dueW = isPortrait ? 46 : 62;
+  const titleW = Math.max(160, totalW - codeW - assigneeW - entityW - prioW - statusW - dueW);
 
   const cols = [
     { key: 'code', label: 'CÓDIGO', width: codeW, align: 'left' },
-    { key: 'type', label: 'TIPO', width: typeW, align: 'center' },
     ...(showAssignee ? [{ key: 'assignee', label: 'RESPONSABLE', width: assigneeW, align: 'left' }] : []),
     { key: 'title', label: 'TAREA / DETALLE', width: titleW, align: 'left' },
     { key: 'entity', label: 'ENTIDAD', width: entityW, align: 'left' },
@@ -763,9 +805,9 @@ function drawTasksTable(pdf, items, {
     pdf.rect(x, y, totalW, headerH, { fill: PDF_COLORS.emeraldDark, radius: 3 });
     let cx = x;
     for (const col of cols) {
-      const tx = col.align === 'center' ? cx + col.width / 2 : cx + 6;
+      const tx = col.align === 'center' ? cx + col.width / 2 : cx + 5;
       pdf.text(col.label, tx, y + 13, {
-        size: 7.2,
+        size: col.key === 'priority' && isPortrait ? 6.6 : 7.1,
         font: 'F2',
         color: PDF_COLORS.white,
         align: col.align,
@@ -775,15 +817,16 @@ function drawTasksTable(pdf, items, {
     pdf.cursorY = y + headerH + 2;
   };
 
-  pdf.ensureSpace(headerH + 34);
+  pdf.ensureSpace(headerH + 48);
+  drawTasksLegend(pdf);
   drawTableHeader();
 
   items.forEach((item, idx) => {
     const overdue = isTaskOverdue(item, todayIso);
-    const titleLines = wrapText(item.title || 'Sin título', titleW - 10, 8.5, 'F2', 3);
+    const titleLines = wrapText(item.title || 'Sin título', titleW - 10, 8.5, 'F2', 4);
     const descLines =
       includeDescriptions && item.description
-        ? wrapText(item.description, titleW - 10, 7.3, 'F1', 3)
+        ? wrapText(item.description, titleW - 10, 7.3, 'F1', 4)
         : [];
     const subLines = [];
     if (includeSubtasks && Array.isArray(item.subtasks) && item.subtasks.length > 0) {
@@ -802,12 +845,11 @@ function drawTasksTable(pdf, items, {
     }
 
     const assigneeLines = showAssignee
-      ? wrapText(item.assignee || 'Sin asignar', assigneeW - 10, 7.8, 'F1', 2)
+      ? wrapText(item.assignee || 'Sin asignar', assigneeW - 8, 7.6, 'F1', 2)
       : [];
-    const entityText = item.entityCode
-      ? `${item.entityCode}${item.entityName ? ` · ${item.entityName}` : ''}`
-      : '—';
-    const entityLines = wrapText(entityText, entityW - 10, 7.4, 'F1', 2);
+    const rawEntityName = String(item.entityName || '').trim();
+    const entityText = rawEntityName || '—';
+    const entityLines = wrapText(entityText, entityW - 8, 7.3, 'F1', 2);
 
     const titleBlockH =
       titleLines.length * 10.5 +
@@ -829,18 +871,16 @@ function drawTasksTable(pdf, items, {
     let cx = x;
     for (const col of cols) {
       if (col.key === 'code') {
-        pdf.text(item.code || '—', cx + 6, y + 14, { size: 7.5, font: 'F4', color: PDF_COLORS.slate700 });
-      } else if (col.key === 'type') {
         const isBug = item.type === 'incidencia';
-        pdf.pill(isBug ? 'Incid.' : 'Tarea', cx + 5, y + 6, col.width - 10, 13, {
-          bg: isBug ? PDF_COLORS.criticaBg : PDF_COLORS.emeraldSoft,
-          color: isBug ? PDF_COLORS.critica : PDF_COLORS.emeraldDark,
-          size: 6.9,
+        pdf.text(item.code || '—', cx + 5, y + 14, {
+          size: 7.6,
+          font: 'F4',
+          color: isBug ? PDF_COLORS.critica : PDF_COLORS.black,
         });
       } else if (col.key === 'assignee') {
         let ay = y + 13;
         for (const al of assigneeLines) {
-          pdf.text(al, cx + 5, ay, { size: 7.8, font: 'F1', color: PDF_COLORS.slate700 });
+          pdf.text(al, cx + 4, ay, { size: 7.6, font: 'F1', color: PDF_COLORS.slate700 });
           ay += 9.5;
         }
       } else if (col.key === 'title') {
@@ -870,26 +910,34 @@ function drawTasksTable(pdf, items, {
       } else if (col.key === 'entity') {
         let ey = y + 13;
         for (const el of entityLines) {
-          pdf.text(el, cx + 5, ey, { size: 7.4, font: 'F1', color: item.entityCode ? PDF_COLORS.slate700 : PDF_COLORS.slate400 });
+          pdf.text(el, cx + 4, ey, { size: 7.3, font: 'F1', color: rawEntityName ? PDF_COLORS.slate700 : PDF_COLORS.slate400 });
           ey += 9.5;
         }
       } else if (col.key === 'priority') {
         const pm = PRIORITY_META[item.priority] || PRIORITY_META.media;
-        pdf.pill(pm.label, cx + 4, y + 6, col.width - 8, 13, { bg: pm.bg, color: pm.color, size: 6.9 });
+        const sqSize = 10;
+        const sqX = cx + (col.width - sqSize) / 2;
+        const sqY = y + 7.5;
+        pdf.rect(sqX, sqY, sqSize, sqSize, {
+          fill: pm.color,
+          stroke: PDF_COLORS.slate200,
+          lineWidth: 0.4,
+          radius: 2,
+        });
       } else if (col.key === 'status') {
         const sm = STATUS_META[item.status] || STATUS_META.pendiente;
-        pdf.pill(sm.label, cx + 4, y + 6, col.width - 8, 13, { bg: sm.bg, color: sm.color, size: 6.8 });
+        pdf.pill(sm.label, cx + 3, y + 6, col.width - 6, 13, { bg: sm.bg, color: sm.color, size: 6.5 });
       } else if (col.key === 'dueDate') {
         const dLabel = formatEsIsoDate(item.dueDate);
         pdf.text(dLabel, cx + col.width / 2, y + 13.5, {
-          size: 7.6,
+          size: 7.4,
           font: overdue ? 'F2' : 'F1',
           color: overdue ? PDF_COLORS.danger : PDF_COLORS.slate700,
           align: 'center',
         });
         if (overdue) {
           pdf.text('VENCIDA', cx + col.width / 2, y + 22, {
-            size: 6.2,
+            size: 6.0,
             font: 'F2',
             color: PDF_COLORS.danger,
             align: 'center',
