@@ -294,6 +294,7 @@ const dom = {
   navCountEquipo: $('navCountEquipo'),
   navCountColaboradores: $('navCountColaboradores'),
   navCountEntidades: $('navCountEntidades'),
+  navEstadisticas: $('navEstadisticas'),
   navGroupSistema: $('navGroupSistema'),
   navConfiguracion: $('navConfiguracion'),
 
@@ -1049,11 +1050,20 @@ function isCurrentUserServiceChief() {
   );
 }
 
+function getPersonalOrChiefItems() {
+  if (isCurrentUserServiceChief()) return state.items;
+  const myName = resolveLoggedInMemberName();
+  if (!myName) return [];
+  const cleanMe = myName.toLowerCase();
+  return state.items.filter((i) => String(i.assignee || '').trim().toLowerCase() === cleanMe);
+}
+
 function updateSettingsNavVisibility() {
   const isChief = isCurrentUserServiceChief();
   if (dom.navGroupSistema) dom.navGroupSistema.hidden = !isChief;
   if (dom.navConfiguracion) dom.navConfiguracion.hidden = !isChief;
-  if (!isChief && state.section === 'configuracion') {
+  if (dom.navEstadisticas) dom.navEstadisticas.hidden = !isChief;
+  if (!isChief && (state.section === 'configuracion' || state.section === 'estadisticas')) {
     setActiveSection('resumen');
   }
 }
@@ -1063,6 +1073,14 @@ function setActiveSection(sectionKey) {
   if (sectionKey === 'configuracion' && !isCurrentUserServiceChief()) {
     showToast('Solo el Jefe de Servicio puede acceder a la pantalla de Configuración.', { variant: 'error' });
     if (state.section === 'configuracion') {
+      sectionKey = 'resumen';
+    } else {
+      return;
+    }
+  }
+  if (sectionKey === 'estadisticas' && !isCurrentUserServiceChief()) {
+    showToast('Solo el Jefe de Servicio puede acceder a la pantalla de Estadísticas.', { variant: 'error' });
+    if (state.section === 'estadisticas') {
       sectionKey = 'resumen';
     } else {
       return;
@@ -1106,7 +1124,9 @@ function setActiveSection(sectionKey) {
   dom.sectionBoard.hidden = !isBoardSection;
   if (dom.sectionNotas) dom.sectionNotas.hidden = sectionKey !== 'notas';
   if (dom.sectionCalendario) dom.sectionCalendario.hidden = sectionKey !== 'calendario';
-  if (dom.sectionEstadisticas) dom.sectionEstadisticas.hidden = sectionKey !== 'estadisticas';
+  if (dom.sectionEstadisticas) {
+    dom.sectionEstadisticas.hidden = sectionKey !== 'estadisticas' || !isCurrentUserServiceChief();
+  }
   if (dom.sectionChat) dom.sectionChat.hidden = sectionKey !== 'chat';
   dom.sectionEquipo.hidden = sectionKey !== 'equipo';
   dom.sectionColaboradores.hidden = sectionKey !== 'colaboradores';
@@ -1133,10 +1153,11 @@ function closeMobileSidebar() {
 }
 
 function updateSidebarCounts() {
-  const total = state.items.length;
-  const openTasks = state.items.filter((i) => i.type === 'tarea' && i.status !== 'resuelto').length;
-  const openBugs = state.items.filter((i) => i.type === 'incidencia' && i.status !== 'resuelto').length;
-  const critOpen = state.items.filter(
+  const visibleItems = getPersonalOrChiefItems();
+  const total = visibleItems.length;
+  const openTasks = visibleItems.filter((i) => i.type === 'tarea' && i.status !== 'resuelto').length;
+  const openBugs = visibleItems.filter((i) => i.type === 'incidencia' && i.status !== 'resuelto').length;
+  const critOpen = visibleItems.filter(
     (i) => i.type === 'incidencia' && i.priority === 'critica' && i.status !== 'resuelto'
   ).length;
   const activeNotesCount = getVisibleNotes().filter((n) => !n.archived).length;
@@ -1177,13 +1198,14 @@ function updateSidebarCounts() {
    ========================================================================== */
 
 function getScopedBoardItems() {
+  const base = getPersonalOrChiefItems();
   if (state.section === 'tareas') {
-    return state.items.filter((i) => i.type === 'tarea');
+    return base.filter((i) => i.type === 'tarea');
   }
   if (state.section === 'incidencias') {
-    return state.items.filter((i) => i.type === 'incidencia');
+    return base.filter((i) => i.type === 'incidencia');
   }
-  return state.items;
+  return base;
 }
 
 function hasActiveBoardFilters() {
@@ -1300,10 +1322,11 @@ function renderStatusFilterBar(itemsBeforeStatus) {
 
 function renderMetrics() {
   const scoped = getScopedBoardItems();
+  const personalBase = getPersonalOrChiefItems();
   const total = scoped.length;
   const tasksCount = scoped.filter((i) => i.type === 'tarea').length;
   const bugsCount = scoped.filter((i) => i.type === 'incidencia').length;
-  const criticalOpen = state.items.filter(
+  const criticalOpen = personalBase.filter(
     (i) => i.type === 'incidencia' && i.priority === 'critica' && i.status !== 'resuelto'
   ).length;
   const completed = scoped.filter((i) => i.status === 'resuelto').length;
@@ -1344,24 +1367,44 @@ function renderMetrics() {
   if (dom.metricCompletedCard) dom.metricCompletedCard.classList.toggle('is-active-filter', isResolvedFilter);
 }
 
+function syncBoardAssigneeFilterUi() {
+  if (!dom.filterAssignee) return;
+  const isChief = isCurrentUserServiceChief();
+  const profiles = getCombinedProfiles();
+  const names = profiles.map((p) => p.name);
+
+  if (isChief) {
+    const prevFilter = state.filters.assignee || dom.filterAssignee.value || 'all';
+    dom.filterAssignee.innerHTML = '<option value="all">Responsable: Todos</option>';
+    for (const name of names) {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      dom.filterAssignee.appendChild(opt);
+    }
+    dom.filterAssignee.disabled = false;
+    if (names.includes(prevFilter)) {
+      dom.filterAssignee.value = prevFilter;
+      state.filters.assignee = prevFilter;
+    } else {
+      dom.filterAssignee.value = 'all';
+      state.filters.assignee = 'all';
+    }
+  } else {
+    const myName = resolveLoggedInMemberName();
+    const label = myName ? `Responsable: ${myName} (Tú)` : 'Responsable: Solo tus tareas';
+    dom.filterAssignee.innerHTML = `<option value="all">${escapeHtml(label)}</option>`;
+    dom.filterAssignee.value = 'all';
+    dom.filterAssignee.disabled = true;
+    state.filters.assignee = 'all';
+  }
+}
+
 function syncAssigneeSelects(selectedInModal = null) {
   const profiles = getCombinedProfiles();
   const names = profiles.map((p) => p.name);
 
-  const prevFilter = dom.filterAssignee.value;
-  dom.filterAssignee.innerHTML = '<option value="all">Responsable: Todos</option>';
-  for (const name of names) {
-    const opt = document.createElement('option');
-    opt.value = name;
-    opt.textContent = name;
-    dom.filterAssignee.appendChild(opt);
-  }
-  if (names.includes(prevFilter)) {
-    dom.filterAssignee.value = prevFilter;
-  } else {
-    dom.filterAssignee.value = 'all';
-    state.filters.assignee = 'all';
-  }
+  syncBoardAssigneeFilterUi();
 
   const targetModalVal = selectedInModal ?? dom.itemAssignee.value;
   dom.itemAssignee.innerHTML = '';
@@ -2469,21 +2512,24 @@ function renderResumenNotesWidget() {
 }
 
 function renderResumenSection() {
-  const total = state.items.length;
-  const tasksCount = state.items.filter((i) => i.type === 'tarea').length;
-  const bugsCount = state.items.filter((i) => i.type === 'incidencia').length;
-  const criticalOpen = state.items.filter(
+  const visibleItems = getPersonalOrChiefItems();
+  const isChief = isCurrentUserServiceChief();
+  const myName = resolveLoggedInMemberName();
+  const total = visibleItems.length;
+  const tasksCount = visibleItems.filter((i) => i.type === 'tarea').length;
+  const bugsCount = visibleItems.filter((i) => i.type === 'incidencia').length;
+  const criticalOpen = visibleItems.filter(
     (i) => i.type === 'incidencia' && i.priority === 'critica' && i.status !== 'resuelto'
   ).length;
-  const overdueTotal = state.items.filter((i) => isOverdue(i)).length;
-  const inProgressCount = state.items.filter((i) => i.status === 'en_progreso').length;
-  const inReviewCount = state.items.filter((i) => i.status === 'en_revision').length;
-  const completedCount = state.items.filter((i) => i.status === 'resuelto').length;
+  const overdueTotal = visibleItems.filter((i) => isOverdue(i)).length;
+  const inProgressCount = visibleItems.filter((i) => i.status === 'en_progreso').length;
+  const inReviewCount = visibleItems.filter((i) => i.status === 'en_revision').length;
+  const completedCount = visibleItems.filter((i) => i.status === 'resuelto').length;
   const pct = total > 0 ? Math.round((completedCount / total) * 100) : 0;
 
   let subTotal = 0;
   let subDone = 0;
-  for (const item of state.items) {
+  for (const item of visibleItems) {
     const s = getSubtaskSummary(item);
     subTotal += s.total;
     subDone += s.done;
@@ -2516,7 +2562,7 @@ function renderResumenSection() {
   // 2. Distribución por fase
   dom.dashPhaseBars.innerHTML = Object.entries(STATUS_CONFIG)
     .map(([statusKey, meta]) => {
-      const count = state.items.filter((i) => i.status === statusKey).length;
+      const count = visibleItems.filter((i) => i.status === statusKey).length;
       const barPct = total > 0 ? Math.round((count / total) * 100) : 0;
       const color = PHASE_COLORS[statusKey];
       return `
@@ -2539,8 +2585,8 @@ function renderResumenSection() {
   // 4. Botones de prioridad clicables
   dom.dashPriorityPills.innerHTML = Object.entries(PRIORITY_CONFIG)
     .map(([prioKey, meta]) => {
-      const countAll = state.items.filter((i) => i.priority === prioKey).length;
-      const countOpen = state.items.filter((i) => i.priority === prioKey && i.status !== 'resuelto').length;
+      const countAll = visibleItems.filter((i) => i.priority === prioKey).length;
+      const countOpen = visibleItems.filter((i) => i.priority === prioKey && i.status !== 'resuelto').length;
       return `
         <button type="button" class="priority-stat-btn" data-filter-priority="${prioKey}" title="Abrir tablero filtrado por prioridad ${escapeHtml(meta.label)}">
           <span class="prio-badge prio-badge--${prioKey}">${escapeHtml(meta.label)}</span>
@@ -2552,7 +2598,7 @@ function renderResumenSection() {
     .join('');
 
   // 5. Atención prioritaria (críticas / vencidas / alta prioridad abiertas)
-  const urgentItems = [...state.items]
+  const urgentItems = [...visibleItems]
     .filter((i) => i.status !== 'resuelto')
     .sort((a, b) => {
       const aScore = (isOverdue(a) ? 20 : 0) + (a.priority === 'critica' ? 12 : PRIORITY_CONFIG[a.priority].weight * 2) + (a.type === 'incidencia' ? 2 : 0);
@@ -2590,18 +2636,29 @@ function renderResumenSection() {
       .join('');
   }
 
-  // 6. Carga activa por miembro (Top 4)
+  // 6. Carga activa por miembro (Top 4 para Jefe de Servicio; solo propia para el resto)
   const profiles = getCombinedProfiles();
-  const loadRows = profiles
+  const scopedProfiles = isChief
+    ? profiles
+    : myName
+      ? profiles.filter((p) => String(p.name || '').toLowerCase() === myName.toLowerCase())
+      : [];
+  const loadRows = scopedProfiles
     .map((profile) => {
-      const openCount = state.items.filter((i) => i.assignee === profile.name && i.status !== 'resuelto').length;
+      const openCount = visibleItems.filter(
+        (i) => String(i.assignee || '').toLowerCase() === profile.name.toLowerCase() && i.status !== 'resuelto'
+      ).length;
       return { name: profile.name, openCount };
     })
     .sort((a, b) => b.openCount - a.openCount || a.name.localeCompare(b.name, 'es'))
     .slice(0, 4);
 
   if (loadRows.length === 0) {
-    dom.dashTopLoad.innerHTML = `<div class="column-empty" style="padding:12px">Sin miembros registrados todavía. Añade tu equipo desde el apartado Equipo.</div>`;
+    dom.dashTopLoad.innerHTML = `<div class="column-empty" style="padding:12px">${
+      isChief
+        ? 'Sin miembros registrados todavía. Añade tu equipo desde el apartado Equipo.'
+        : 'Vincula tu correo a tu ficha en Equipo para ver aquí tu carga activa.'
+    }</div>`;
   } else {
     const maxLoad = Math.max(1, ...loadRows.map((r) => r.openCount));
     dom.dashTopLoad.innerHTML = loadRows
@@ -4300,6 +4357,10 @@ function handleExportStatsCsv() {
 
 function renderEstadisticasSection() {
   if (!dom.sectionEstadisticas) return;
+  if (!isCurrentUserServiceChief()) {
+    dom.sectionEstadisticas.hidden = true;
+    return;
+  }
 
   const sectionItems = getStatsBaseItemsBySection();
   const items = getStatsScopedItems();
@@ -5909,6 +5970,7 @@ function renderAll() {
   if (state.section === 'resumen') {
     renderResumenSection();
   } else if (['tablero', 'tareas', 'incidencias'].includes(state.section)) {
+    syncBoardAssigneeFilterUi();
     const scoped = getScopedBoardItems();
     const itemsBeforeStatus = getBoardItemsWithoutStatusFilter();
     const filtered =
@@ -7706,6 +7768,12 @@ function bindEvents() {
     renderAll();
   });
   dom.filterAssignee.addEventListener('change', (e) => {
+    if (!isCurrentUserServiceChief()) {
+      state.filters.assignee = 'all';
+      syncBoardAssigneeFilterUi();
+      renderAll();
+      return;
+    }
     state.filters.assignee = e.target.value;
     renderAll();
   });
