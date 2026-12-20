@@ -1070,6 +1070,10 @@ function updateSettingsNavVisibility() {
 
 function setActiveSection(sectionKey) {
   if (!SECTION_META[sectionKey]) return;
+  // La página de Tablero está oculta para todos los usuarios; redirigir a Tareas o Incidencias
+  if (sectionKey === 'tablero') {
+    sectionKey = state.filters.type === 'incidencia' ? 'incidencias' : 'tareas';
+  }
   if (sectionKey === 'configuracion' && !isCurrentUserServiceChief()) {
     showToast('Solo el Jefe de Servicio puede acceder a la pantalla de Configuración.', { variant: 'error' });
     if (state.section === 'configuracion') {

@@ -54,7 +54,7 @@
             <span class="nav-item__count" id="navCountResumen">0</span>
           </button>
 
-          <button type="button" class="nav-item" data-section="tablero" id="navTablero">
+          <button type="button" class="nav-item" data-section="tablero" id="navTablero" hidden>
             <span class="nav-item__left">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
@@ -364,7 +364,7 @@
             <button type="button" class="btn btn--emerald-ghost" id="btnDashNewTask">+ Nueva tarea</button>
             <button type="button" class="btn btn--secondary" id="btnDashNewBug">+ Nueva incidencia</button>
             <button type="button" class="btn btn--secondary" id="btnDashNewNote">+ Nueva nota</button>
-            <button type="button" class="btn btn--secondary" data-jump-section="tablero" id="btnDashOpenBoard">
+            <button type="button" class="btn btn--secondary" data-jump-section="tareas" id="btnDashOpenBoard" hidden>
               Abrir tablero Kanban →
             </button>
             <button type="button" class="btn btn--secondary" data-jump-section="equipo" id="btnDashOpenTeam">
@@ -444,9 +444,9 @@
               <header class="panel-card__header">
                 <div>
                   <h2 class="panel-card__title">Distribución por fase y prioridad</h2>
-                  <p class="panel-card__subtitle">Pulsa cualquier prioridad para abrir el tablero filtrado.</p>
+                  <p class="panel-card__subtitle">Pulsa cualquier prioridad para abrir tus tareas filtradas.</p>
                 </div>
-                <button type="button" class="btn btn--ghost btn--sm" data-jump-section="tablero">Ver tablero →</button>
+                <button type="button" class="btn btn--ghost btn--sm" data-jump-section="tareas">Ver tareas →</button>
               </header>
               <div class="panel-card__body analytics-body">
                 <div class="phase-bars-list" id="dashPhaseBars"></div>
