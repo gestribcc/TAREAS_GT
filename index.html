@@ -130,6 +130,18 @@
             </span>
           </button>
 
+          <button type="button" class="nav-item" data-section="proyectos" id="navProyectos" hidden>
+            <span class="nav-item__left">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                <line x1="12" y1="11" x2="12" y2="17"></line>
+                <line x1="9" y1="14" x2="15" y2="14"></line>
+              </svg>
+              <span>Proyectos</span>
+            </span>
+            <span class="nav-item__count" id="navCountProyectos">0</span>
+          </button>
+
           <button type="button" class="nav-item" data-section="chat" id="navChat">
             <span class="nav-item__left">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1463,6 +1475,142 @@
         </section>
 
         <!-- ================================================================
+             SECCIÓN PROYECTOS (Gestor integral de proyectos — Jefe de Servicio y Administradores)
+             ================================================================ -->
+        <section id="sectionProyectos" class="section-stack" aria-label="Gestor de proyectos" hidden>
+          <div class="chat-setup-banner" id="projectsSetupBanner" hidden>
+            <div class="chat-setup-banner__text">
+              <strong>Falta activar la tabla de proyectos en Supabase:</strong>
+              <span id="projectsSetupBannerMsg">Ejecuta el script <code>supabase_projects.sql</code> en el SQL Editor de tu proyecto Supabase para activar el gestor de proyectos.</span>
+            </div>
+            <button type="button" id="btnRetryProjectsLoad" class="btn btn--secondary btn--xs">Reintentar</button>
+          </div>
+
+          <!-- Vista Cartera de Proyectos -->
+          <div id="projectsPortfolioView" class="section-stack">
+            <div class="metrics metrics--4" id="projectsMetrics">
+              <article class="metric-card metric-card--interactive" data-proj-kpi="all" role="button" tabindex="0" title="Mostrar todos los proyectos">
+                <div class="metric-card__head">
+                  <span class="metric-card__label">Proyectos totales</span>
+                </div>
+                <div class="metric-card__body">
+                  <div class="metric-card__value" id="projMetricTotal">0</div>
+                  <p class="metric-card__meta" id="projMetricTotalMeta">0 con entidad · 0 internos</p>
+                </div>
+              </article>
+              <article class="metric-card metric-card--interactive" data-proj-kpi="en_curso" role="button" tabindex="0" title="Filtrar proyectos en curso">
+                <div class="metric-card__head">
+                  <span class="metric-card__label">En curso</span>
+                </div>
+                <div class="metric-card__body">
+                  <div class="metric-card__value" id="projMetricActive">0</div>
+                  <p class="metric-card__meta" id="projMetricActiveMeta">0 en planificación</p>
+                </div>
+              </article>
+              <article class="metric-card metric-card--interactive" data-proj-kpi="milestones" role="button" tabindex="0" title="Proyectos activos con hitos">
+                <div class="metric-card__head">
+                  <span class="metric-card__label">Hitos cumplidos</span>
+                </div>
+                <div class="metric-card__body">
+                  <div class="metric-card__value" id="projMetricMilestones">0/0</div>
+                  <p class="metric-card__meta" id="projMetricMilestonesMeta">0 vencidos</p>
+                </div>
+              </article>
+              <article class="metric-card metric-card--completed metric-card--interactive" data-proj-kpi="completado" role="button" tabindex="0" title="Filtrar proyectos completados">
+                <div class="metric-card__head">
+                  <span class="metric-card__label">Completados</span>
+                </div>
+                <div class="metric-card__body">
+                  <div class="metric-card__value" id="projMetricCompleted">0</div>
+                  <p class="metric-card__meta" id="projMetricCompletedMeta">0% de la cartera</p>
+                </div>
+              </article>
+            </div>
+
+            <div class="toolbar">
+              <div class="search-field">
+                <svg class="search-field__icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input
+                  type="search"
+                  id="projectSearchInput"
+                  class="search-field__input"
+                  placeholder="Buscar por código (PRY-001), nombre, entidad o responsable... (/)"
+                  aria-label="Buscar proyectos"
+                  autocomplete="off"
+                />
+              </div>
+
+              <div class="filters">
+                <select id="projectFilterStatus" class="select" aria-label="Filtrar por estado de proyecto">
+                  <option value="all">Estado: Todos</option>
+                  <option value="planificacion">Planificación</option>
+                  <option value="en_curso">En curso</option>
+                  <option value="en_pausa">En pausa</option>
+                  <option value="completado">Completado</option>
+                  <option value="cancelado">Cancelado</option>
+                </select>
+
+                <select id="projectFilterEntityScope" class="select" aria-label="Filtrar por ámbito">
+                  <option value="all">Ámbito: Todos</option>
+                  <option value="with_entity">Con entidad vinculada</option>
+                  <option value="internal">Internos (sin entidad)</option>
+                </select>
+
+                <select id="projectFilterLead" class="select" aria-label="Filtrar por responsable">
+                  <option value="all">Responsable: Todos</option>
+                </select>
+              </div>
+
+              <div class="toolbar__right">
+                <button type="button" id="btnProjectsPortfolioPdf" class="btn btn--emerald-ghost" title="Descargar informe PDF de la cartera de proyectos">
+                  📄 Informe PDF Cartera
+                </button>
+                <button type="button" id="btnNewProject" class="btn btn--primary">
+                  + Nuevo proyecto
+                </button>
+              </div>
+            </div>
+
+            <div class="projects-grid" id="projectsGrid"></div>
+          </div>
+
+          <!-- Vista Detalle de Proyecto -->
+          <div id="projectDetailView" class="section-stack" hidden>
+            <div class="project-detail-topbar">
+              <button type="button" id="btnBackToProjects" class="btn btn--secondary btn--sm">
+                ← Volver a la cartera de proyectos
+              </button>
+              <div class="project-detail-hero__actions" id="projectDetailTopActions"></div>
+            </div>
+
+            <div id="projectDetailHeader"></div>
+
+            <div class="project-tabs" id="projectDetailTabs" role="tablist" aria-label="Secciones del proyecto">
+              <button type="button" class="project-tab-btn is-active" data-project-tab="overview" role="tab" aria-selected="true">
+                🎯 Resumen y Objetivos <span class="project-tab-count" id="projTabCountObj">0</span>
+              </button>
+              <button type="button" class="project-tab-btn" data-project-tab="milestones" role="tab" aria-selected="false">
+                🚩 Hitos <span class="project-tab-count" id="projTabCountMilestones">0</span>
+              </button>
+              <button type="button" class="project-tab-btn" data-project-tab="tasks" role="tab" aria-selected="false">
+                ✅ Tareas y Subtareas <span class="project-tab-count" id="projTabCountTasks">0</span>
+              </button>
+              <button type="button" class="project-tab-btn" data-project-tab="tracking" role="tab" aria-selected="false">
+                📝 Seguimiento <span class="project-tab-count" id="projTabCountLog">0</span>
+              </button>
+              <button type="button" class="project-tab-btn" data-project-tab="documents" role="tab" aria-selected="false">
+                📁 Gestión Documental <span class="project-tab-count" id="projTabCountDocs">0</span>
+              </button>
+            </div>
+
+            <div id="projectDetailBody"></div>
+          </div>
+        </section>
+
+        <!-- ================================================================
              SECCIÓN CONFIGURACIÓN
              ================================================================ -->
         <section id="sectionConfiguracion" class="section-stack" aria-label="Configuración del espacio" hidden>
@@ -1610,9 +1758,9 @@
             <article class="panel-card">
               <header class="panel-card__header">
                 <div>
-                  <h2 class="panel-card__title">Privacidad y administradores (Chat, Notas y Calendario)</h2>
+                  <h2 class="panel-card__title">Privacidad y administradores (Chat, Notas, Calendario y Proyectos)</h2>
                   <p class="panel-card__subtitle">
-                    Solo los correos configurados aquí pueden ver todas las conversaciones del chat, todas las notas Post-it y los calendarios de todo el equipo. El resto de usuarios solo verán su propio calendario, sus notas y los chats en los que intervienen.
+                    Los correos configurados aquí tienen acceso a la sección Proyectos (junto con el Jefe de Servicio) y pueden ver todas las conversaciones del chat, todas las notas Post-it y los calendarios de todo el equipo.
                   </p>
                 </div>
                 <span class="pill-tag" id="settingsAdminRoleBadge">Sin configurar</span>
@@ -2532,6 +2680,134 @@
             <button type="submit" id="btnDownloadPdfReport" class="btn btn--primary">
               ↓ Descargar PDF
             </button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Crear / Editar Proyecto -->
+  <div class="modal-backdrop" id="projectModalBackdrop" hidden>
+    <div class="modal modal--lg" id="projectModal" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
+      <header class="modal__header">
+        <div>
+          <h2 class="modal__title" id="projectModalTitle">Nuevo proyecto</h2>
+          <p class="modal__subtitle" id="projectModalSubtitle">
+            Define responsable, equipo, alcance (entidad o proyecto interno), estado y fechas clave.
+          </p>
+        </div>
+        <button type="button" class="icon-btn" id="btnCloseProjectModal" aria-label="Cerrar formulario de proyecto">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </header>
+
+      <form id="projectForm" class="modal__form" novalidate>
+        <input type="hidden" id="projectId" />
+
+        <div class="form-field">
+          <label for="projectName" class="form-label">Nombre del proyecto <span class="required">*</span></label>
+          <input
+            type="text"
+            id="projectName"
+            class="input"
+            maxlength="160"
+            placeholder="Ej. Modernización Padrón IBI 2026 o Implantación Sede Electrónica"
+            required
+          />
+          <p class="form-error" id="projectNameError" hidden></p>
+        </div>
+
+        <div class="form-grid form-grid--2">
+          <div class="form-field">
+            <label for="projectStatus" class="form-label">Estado del proyecto</label>
+            <select id="projectStatus" class="select select--full">
+              <option value="planificacion">Planificación</option>
+              <option value="en_curso">En curso</option>
+              <option value="en_pausa">En pausa</option>
+              <option value="completado">Completado</option>
+              <option value="cancelado">Cancelado</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label for="projectPriority" class="form-label">Prioridad</label>
+            <select id="projectPriority" class="select select--full">
+              <option value="media">Media</option>
+              <option value="alta">Alta</option>
+              <option value="critica">Crítica</option>
+              <option value="baja">Baja</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid form-grid--2">
+          <div class="form-field">
+            <label for="projectLead" class="form-label">Responsable principal</label>
+            <select id="projectLead" class="select select--full"></select>
+          </div>
+
+          <div class="form-field">
+            <div class="form-label-row">
+              <label for="projectEntitySearch" class="form-label">Entidad vinculada (opcional)</label>
+              <button type="button" id="btnClearProjectEntity" class="link-btn" hidden>Quitar entidad</button>
+            </div>
+            <div class="entity-combobox" id="projectEntityPicker">
+              <input type="hidden" id="projectEntityCode" />
+              <input
+                type="text"
+                id="projectEntitySearch"
+                class="input"
+                placeholder="Dejar vacío para proyecto interno o buscar entidad..."
+                autocomplete="off"
+                role="combobox"
+                aria-controls="projectEntityDropdown"
+                aria-autocomplete="list"
+              />
+              <div class="entity-combobox__dropdown" id="projectEntityDropdown" role="listbox" hidden></div>
+            </div>
+            <p class="form-hint" id="projectEntityHint">Proyecto interno del servicio (sin entidad vinculada).</p>
+          </div>
+        </div>
+
+        <div class="form-grid form-grid--2">
+          <div class="form-field">
+            <label for="projectStartDate" class="form-label">Fecha de inicio</label>
+            <input type="date" id="projectStartDate" class="input" />
+          </div>
+
+          <div class="form-field">
+            <label for="projectTargetDate" class="form-label">Fecha objetivo / fin prevista</label>
+            <input type="date" id="projectTargetDate" class="input" />
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label">Equipo participante / responsables colaboradores</label>
+          <div class="project-team-picker" id="projectTeamMembersGrid"></div>
+          <p class="form-hint">Selecciona los miembros del equipo que participan en este proyecto además del responsable principal.</p>
+        </div>
+
+        <div class="form-field">
+          <label for="projectDescription" class="form-label">Descripción y alcance</label>
+          <textarea
+            id="projectDescription"
+            class="textarea"
+            rows="3"
+            maxlength="2000"
+            placeholder="Resume el propósito del proyecto, contexto normativo o técnico y resultados esperados..."
+          ></textarea>
+        </div>
+
+        <footer class="modal__footer">
+          <button type="button" id="btnDeleteProjectModal" class="btn btn--danger-ghost btn--sm" hidden>
+            Eliminar proyecto
+          </button>
+          <div class="modal__footer-right">
+            <button type="button" id="btnCancelProjectModal" class="btn btn--secondary">Cancelar</button>
+            <button type="submit" id="btnSubmitProject" class="btn btn--primary">Guardar proyecto</button>
           </div>
         </footer>
       </form>

@@ -1396,6 +1396,387 @@ export function buildSectionPdfReport({
   };
 }
 
+const PROJECT_STATUS_META_PDF = {
+  planificacion: { label: 'Planificación', color: PDF_COLORS.pendiente, bg: PDF_COLORS.pendienteBg },
+  en_curso: { label: 'En curso', color: PDF_COLORS.enProgreso, bg: PDF_COLORS.enProgresoBg },
+  en_pausa: { label: 'En pausa', color: PDF_COLORS.enRevision, bg: PDF_COLORS.enRevisionBg },
+  completado: { label: 'Completado', color: PDF_COLORS.resuelto, bg: PDF_COLORS.resueltoBg },
+  cancelado: { label: 'Cancelado', color: PDF_COLORS.danger, bg: PDF_COLORS.dangerBg },
+};
+
+const PROJECT_LOG_META_PDF = {
+  avance: { label: 'Avance', color: PDF_COLORS.resuelto, bg: PDF_COLORS.resueltoBg },
+  decision: { label: 'Decisión', color: PDF_COLORS.media, bg: PDF_COLORS.mediaBg },
+  reunion: { label: 'Reunión', color: PDF_COLORS.enProgreso, bg: PDF_COLORS.enProgresoBg },
+  riesgo: { label: 'Riesgo', color: PDF_COLORS.danger, bg: PDF_COLORS.dangerBg },
+};
+
+const PROJECT_DOC_CAT_PDF = {
+  pliego: 'Pliego / Bases',
+  acta: 'Acta / Reunión',
+  informe: 'Informe',
+  tecnico: 'Técnico',
+  otro: 'Otro',
+};
+
+function computeProjectProgressPdf(project, linkedItems = []) {
+  if (project?.status === 'completado') return 100;
+  const objs = Array.isArray(project?.objectives) ? project.objectives : [];
+  const mils = Array.isArray(project?.milestones) ? project.milestones : [];
+  const totalUnits = objs.length + mils.length + linkedItems.length;
+  if (totalUnits === 0) return 0;
+  const doneUnits =
+    objs.filter((o) => o.done).length +
+    mils.filter((m) => m.status === 'completado').length +
+    linkedItems.filter((i) => i.status === 'resuelto').length;
+  return Math.round((doneUnits / totalUnits) * 100);
+}
+
+function formatDocBytesPdf(bytes) {
+  const b = Number(bytes || 0);
+  if (!b) return '—';
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+/**
+ * Genera un informe PDF vertical (A4) completo de un proyecto concreto.
+ */
+export function buildProjectPdfReport({
+  workspaceName = 'TEAMFLOW',
+  workspaceTagline = 'GESTIÓN TRIBUTARIA V2.0',
+  project,
+  items = [],
+  orientation = 'portrait',
+} = {}) {
+  const todayIso = getTodayIsoLocal();
+  const generatedAt = formatEsDateTime();
+  const linkedIds = new Set(Array.isArray(project?.linkedItemIds) ? project.linkedItemIds : []);
+  const linkedItems = sortReportItems(
+    items.filter((i) => linkedIds.has(i.id)),
+    todayIso
+  );
+  const objs = Array.isArray(project?.objectives) ? project.objectives : [];
+  const mils = Array.isArray(project?.milestones) ? project.milestones : [];
+  const logs = Array.isArray(project?.trackingLog)
+    ? [...project.trackingLog].sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')))
+    : [];
+  const docs = Array.isArray(project?.documents) ? project.documents : [];
+
+  const statusMeta = PROJECT_STATUS_META_PDF[project?.status] || PROJECT_STATUS_META_PDF.planificacion;
+  const prioMeta = PRIORITY_META[project?.priority] || PRIORITY_META.media;
+  const pct = computeProjectProgressPdf(project, linkedItems);
+
+  const runningTitle = `Proyecto ${project?.code || ''} · ${project?.name || 'Sin nombre'}`;
+  const pdf = new SimplePdfWriter({
+    orientation,
+    title: runningTitle,
+    author: `${workspaceName} · ${workspaceTagline}`,
+  });
+  pdf.onNewPage = () => drawRunningHeader(pdf, { workspaceName, runningTitle });
+
+  const entityLabel = project?.entityName
+    ? `Entidad: ${project.entityName}`
+    : 'Proyecto interno (sin entidad vinculada)';
+  const subtitleParts = [
+    entityLabel,
+    project?.leadName ? `Responsable: ${project.leadName}` : 'Responsable: Sin asignar',
+    `Estado: ${statusMeta.label}`,
+  ];
+
+  pdf.addPage({ runHook: false });
+  drawTopBanner(pdf, {
+    workspaceName,
+    workspaceTagline,
+    title: `${project?.code ? `${project.code} · ` : ''}${project?.name || 'Proyecto'}`,
+    subtitle: subtitleParts.join(' · '),
+    filterLabel: `Prioridad: ${prioMeta.label} · Avance: ${pct}%`,
+    generatedAt,
+  });
+
+  // Ficha ejecutiva del proyecto
+  const x = pdf.marginX;
+  const w = pdf.contentWidth;
+  const teamText =
+    Array.isArray(project?.teamMembers) && project.teamMembers.length > 0
+      ? project.teamMembers.join(', ')
+      : '—';
+  const descLines = project?.description ? wrapText(project.description, w - 20, 8.2, 'F1', 6) : [];
+  const metaBoxH = 54 + (descLines.length > 0 ? 10 + descLines.length * 10.2 : 0);
+
+  pdf.ensureSpace(metaBoxH + 12);
+  const boxY = pdf.cursorY;
+  pdf.rect(x, boxY, w, metaBoxH, { fill: PDF_COLORS.slate50, stroke: PDF_COLORS.slate200, radius: 5 });
+
+  const colW = (w - 24) / 3;
+  pdf.text('RESPONSABLE PRINCIPAL', x + 10, boxY + 13, { size: 6.4, font: 'F2', color: PDF_COLORS.slate500 });
+  pdf.text(wrapText(project?.leadName || 'Sin asignar', colW - 6, 8.3, 'F2', 1)[0] || '—', x + 10, boxY + 24, {
+    size: 8.3,
+    font: 'F2',
+    color: PDF_COLORS.slate900,
+  });
+
+  pdf.text('ENTIDAD / ÁMBITO', x + 10 + colW, boxY + 13, { size: 6.4, font: 'F2', color: PDF_COLORS.slate500 });
+  pdf.text(
+    wrapText(project?.entityName || 'Proyecto interno', colW - 6, 8.3, 'F2', 1)[0] || '—',
+    x + 10 + colW,
+    boxY + 24,
+    { size: 8.3, font: 'F2', color: PDF_COLORS.slate900 }
+  );
+
+  pdf.text('PERIODO PREVISTO', x + 10 + colW * 2, boxY + 13, { size: 6.4, font: 'F2', color: PDF_COLORS.slate500 });
+  const dateRange = `${formatEsIsoDate(project?.startDate)}  ->  ${formatEsIsoDate(project?.targetDate)}`;
+  pdf.text(dateRange, x + 10 + colW * 2, boxY + 24, { size: 8.2, font: 'F2', color: PDF_COLORS.slate900 });
+
+  pdf.text('EQUIPO / CORRESPONSABLES:', x + 10, boxY + 41, { size: 6.5, font: 'F2', color: PDF_COLORS.slate500 });
+  const teamShort = wrapText(teamText, w - 130, 7.8, 'F1', 1)[0] || '—';
+  pdf.text(teamShort, x + 122, boxY + 41, { size: 7.8, font: 'F1', color: PDF_COLORS.slate700 });
+
+  if (descLines.length > 0) {
+    pdf.line(x + 10, boxY + 49, x + w - 10, boxY + 49, { color: PDF_COLORS.slate200, width: 0.5 });
+    let dy = boxY + 61;
+    for (const dl of descLines) {
+      pdf.text(dl, x + 10, dy, { size: 8.2, font: 'F1', color: PDF_COLORS.slate700 });
+      dy += 10.2;
+    }
+  }
+  pdf.cursorY = boxY + metaBoxH + 10;
+
+  // 4 KPIs del proyecto + barra de avance
+  const objsDone = objs.filter((o) => o.done).length;
+  const milsDone = mils.filter((m) => m.status === 'completado').length;
+  const tasksDone = linkedItems.filter((i) => i.status === 'resuelto').length;
+  const kpiGap = 8;
+  const kpiW = (w - kpiGap * 3) / 4;
+  const kpiH = 38;
+  const kpiY = pdf.cursorY;
+  const kpiCards = [
+    { label: 'AVANCE GLOBAL', val: `${pct}%`, sub: statusMeta.label, color: statusMeta.color },
+    { label: 'OBJETIVOS', val: `${objsDone} / ${objs.length}`, sub: 'Cumplidos', color: PDF_COLORS.emerald },
+    { label: 'HITOS', val: `${milsDone} / ${mils.length}`, sub: 'Completados', color: PDF_COLORS.enProgreso },
+    { label: 'TAREAS VINCULADAS', val: `${tasksDone} / ${linkedItems.length}`, sub: `${docs.length} docs · ${logs.length} notas`, color: PDF_COLORS.slate900 },
+  ];
+  kpiCards.forEach((c, idx) => {
+    const cx = x + idx * (kpiW + kpiGap);
+    pdf.rect(cx, kpiY, kpiW, kpiH, { fill: PDF_COLORS.slate50, stroke: PDF_COLORS.slate200, radius: 4 });
+    pdf.text(c.label, cx + 8, kpiY + 11, { size: 6.2, font: 'F2', color: PDF_COLORS.slate500 });
+    pdf.text(c.val, cx + 8, kpiY + 24, { size: 11.2, font: 'F2', color: c.color });
+    pdf.text(c.sub, cx + 8, kpiY + 33.5, { size: 6.7, font: 'F1', color: PDF_COLORS.slate500 });
+  });
+
+  const barY = kpiY + kpiH + 6;
+  pdf.rect(x, barY, w, 6, { fill: PDF_COLORS.slate100, radius: 3 });
+  if (pct > 0) {
+    pdf.rect(x, barY, Math.max(4, (pct / 100) * w), 6, { fill: PDF_COLORS.emerald, radius: 3 });
+  }
+  pdf.cursorY = barY + 16;
+
+  // 1. Objetivos
+  drawSectionHeading(pdf, 'Objetivos del proyecto', `${objsDone}/${objs.length} cumplidos`);
+  if (objs.length === 0) {
+    pdf.ensureSpace(22);
+    pdf.text('Sin objetivos registrados todavía.', x + 4, pdf.cursorY + 10, { size: 8, font: 'F3', color: PDF_COLORS.slate500 });
+    pdf.cursorY += 20;
+  } else {
+    drawSummaryTable(pdf, {
+      columns: [
+        { label: 'ESTADO', width: 58, align: 'center', bold: true },
+        { label: 'OBJETIVO', width: w - 188, align: 'left' },
+        { label: 'INDICADOR / META', width: 130, align: 'left' },
+      ],
+      rows: objs.map((o) => [
+        { text: o.done ? '[x] Cumplido' : '[ ] Pendiente', color: o.done ? PDF_COLORS.resuelto : PDF_COLORS.slate500, bold: o.done },
+        o.title || '—',
+        o.targetMetric || '—',
+      ]),
+    });
+  }
+
+  // 2. Hitos
+  drawSectionHeading(pdf, 'Hitos clave', `${milsDone}/${mils.length} completados`);
+  if (mils.length === 0) {
+    pdf.ensureSpace(22);
+    pdf.text('Sin hitos definidos todavía.', x + 4, pdf.cursorY + 10, { size: 8, font: 'F3', color: PDF_COLORS.slate500 });
+    pdf.cursorY += 20;
+  } else {
+    const milSorted = [...mils].sort((a, b) => String(a.dueDate || '9999-12-31').localeCompare(String(b.dueDate || '9999-12-31')));
+    drawSummaryTable(pdf, {
+      columns: [
+        { label: 'FECHA', width: 64, align: 'center', bold: true },
+        { label: 'HITO', width: 180, align: 'left', bold: true },
+        { label: 'ESTADO', width: 68, align: 'center' },
+        { label: 'NOTAS / ENTREGABLE', width: Math.max(100, w - 312), align: 'left' },
+      ],
+      rows: milSorted.map((m) => {
+        const isLate = m.status !== 'completado' && m.dueDate && m.dueDate < todayIso;
+        const stLabel = m.status === 'completado' ? 'Completado' : m.status === 'en_curso' ? 'En curso' : isLate ? 'Retrasado' : 'Pendiente';
+        const stColor = m.status === 'completado' ? PDF_COLORS.resuelto : isLate ? PDF_COLORS.danger : m.status === 'en_curso' ? PDF_COLORS.enProgreso : PDF_COLORS.slate500;
+        return [
+          { text: formatEsIsoDate(m.dueDate), color: isLate ? PDF_COLORS.danger : PDF_COLORS.slate700, bold: isLate },
+          m.title || '—',
+          { text: stLabel, color: stColor, bold: true },
+          m.notes || '—',
+        ];
+      }),
+    });
+  }
+
+  // 3. Tareas y subtareas vinculadas
+  drawSectionHeading(pdf, 'Tareas y subtareas vinculadas', `${linkedItems.length} ${linkedItems.length === 1 ? 'registro' : 'registros'}`);
+  drawTasksTable(pdf, linkedItems, {
+    showAssignee: true,
+    includeDescriptions: true,
+    includeSubtasks: true,
+    todayIso,
+  });
+
+  // 4. Bitácora de seguimiento
+  drawSectionHeading(pdf, 'Seguimiento del proyecto', `${logs.length} ${logs.length === 1 ? 'anotación' : 'anotaciones'}`);
+  if (logs.length === 0) {
+    pdf.ensureSpace(22);
+    pdf.text('Sin anotaciones de seguimiento todavía.', x + 4, pdf.cursorY + 10, { size: 8, font: 'F3', color: PDF_COLORS.slate500 });
+    pdf.cursorY += 20;
+  } else {
+    for (const entry of logs) {
+      const lm = PROJECT_LOG_META_PDF[entry.type] || PROJECT_LOG_META_PDF.avance;
+      const noteLines = wrapText(entry.note || '—', w - 18, 8, 'F1', 5);
+      const cardH = 22 + noteLines.length * 10;
+      pdf.ensureSpace(cardH + 6);
+      const cy = pdf.cursorY;
+      pdf.rect(x, cy, w, cardH, { fill: PDF_COLORS.slate50, stroke: PDF_COLORS.slate200, radius: 4 });
+      pdf.pill(lm.label, x + 8, cy + 5, 50, 12, { bg: lm.bg, color: lm.color, size: 6.6 });
+      pdf.text(formatEsIsoDate(entry.date), x + 64, cy + 13.5, { size: 7.4, font: 'F2', color: PDF_COLORS.slate700 });
+      if (entry.author) {
+        pdf.text(`· ${entry.author}`, x + 114, cy + 13.5, { size: 7.4, font: 'F1', color: PDF_COLORS.slate500 });
+      }
+      let ny = cy + 25;
+      for (const nl of noteLines) {
+        pdf.text(nl, x + 9, ny, { size: 8, font: 'F1', color: PDF_COLORS.slate900 });
+        ny += 10;
+      }
+      pdf.cursorY = cy + cardH + 5;
+    }
+    pdf.cursorY += 6;
+  }
+
+  // 5. Documentación adjunta
+  drawSectionHeading(pdf, 'Gestión documental adjunta', `${docs.length} ${docs.length === 1 ? 'documento' : 'documentos'}`);
+  if (docs.length === 0) {
+    pdf.ensureSpace(22);
+    pdf.text('Sin documentos adjuntos todavía.', x + 4, pdf.cursorY + 10, { size: 8, font: 'F3', color: PDF_COLORS.slate500 });
+    pdf.cursorY += 20;
+  } else {
+    drawSummaryTable(pdf, {
+      columns: [
+        { label: 'DOCUMENTO', width: w - 216, align: 'left', bold: true },
+        { label: 'CATEGORÍA', width: 82, align: 'left' },
+        { label: 'TAMAÑO', width: 54, align: 'right' },
+        { label: 'SUBIDO', width: 80, align: 'center' },
+      ],
+      rows: docs.map((d) => [
+        d.name || 'Documento',
+        PROJECT_DOC_CAT_PDF[d.category] || 'Otro',
+        formatDocBytesPdf(d.size),
+        formatEsIsoDate(String(d.uploadedAt || '').slice(0, 10)),
+      ]),
+    });
+  }
+
+  pdf.finalizeFooters(`${workspaceName} · Informe de proyecto (${project?.code || project?.name || ''}) · ${generatedAt}`);
+  return {
+    blob: pdf.toBlob(),
+    filename: `informe-proyecto-${slugifyFilename(project?.code || project?.name || 'proyecto')}-${todayIso}.pdf`,
+    pageCount: pdf.pages.length,
+  };
+}
+
+/**
+ * Genera un informe PDF vertical (A4) de la cartera completa de proyectos.
+ */
+export function buildProjectsPortfolioPdfReport({
+  workspaceName = 'TEAMFLOW',
+  workspaceTagline = 'GESTIÓN TRIBUTARIA V2.0',
+  projects = [],
+  items = [],
+  orientation = 'portrait',
+} = {}) {
+  const todayIso = getTodayIsoLocal();
+  const generatedAt = formatEsDateTime();
+  const runningTitle = 'Informe ejecutivo de cartera de proyectos';
+
+  const pdf = new SimplePdfWriter({
+    orientation,
+    title: runningTitle,
+    author: `${workspaceName} · ${workspaceTagline}`,
+  });
+  pdf.onNewPage = () => drawRunningHeader(pdf, { workspaceName, runningTitle });
+
+  const enriched = projects.map((p) => {
+    const ids = new Set(Array.isArray(p.linkedItemIds) ? p.linkedItemIds : []);
+    const linked = items.filter((i) => ids.has(i.id));
+    const pct = computeProjectProgressPdf(p, linked);
+    return { project: p, linked, pct };
+  });
+
+  const total = enriched.length;
+  const activeCount = enriched.filter((e) => ['planificacion', 'en_curso'].includes(e.project.status)).length;
+  const doneCount = enriched.filter((e) => e.project.status === 'completado').length;
+  const avgPct = total > 0 ? Math.round(enriched.reduce((acc, e) => acc + e.pct, 0) / total) : 0;
+
+  pdf.addPage({ runHook: false });
+  drawTopBanner(pdf, {
+    workspaceName,
+    workspaceTagline,
+    title: 'Cartera de Proyectos',
+    subtitle: `${total} ${total === 1 ? 'proyecto registrado' : 'proyectos registrados'} · Seguimiento ejecutivo de iniciativas y entidades`,
+    filterLabel: `Activos: ${activeCount} · Completados: ${doneCount} · Avance medio: ${avgPct}%`,
+    generatedAt,
+  });
+
+  drawSectionHeading(pdf, 'Resumen de proyectos', `${total} proyectos`);
+  const w = pdf.contentWidth;
+  if (enriched.length === 0) {
+    pdf.ensureSpace(26);
+    pdf.text('No hay proyectos registrados con los filtros actuales.', pdf.marginX + 4, pdf.cursorY + 12, {
+      size: 8.5,
+      font: 'F3',
+      color: PDF_COLORS.slate500,
+    });
+  } else {
+    drawSummaryTable(pdf, {
+      columns: [
+        { label: 'CÓDIGO', width: 50, align: 'left', bold: true },
+        { label: 'PROYECTO', width: Math.max(120, w - 356), align: 'left', bold: true },
+        { label: 'RESPONSABLE', width: 74, align: 'left' },
+        { label: 'ENTIDAD', width: 74, align: 'left' },
+        { label: 'ESTADO', width: 60, align: 'center' },
+        { label: 'AVANCE', width: 42, align: 'right', bold: true },
+        { label: 'FIN', width: 56, align: 'center' },
+      ],
+      rows: enriched.map(({ project: p, pct }) => {
+        const sm = PROJECT_STATUS_META_PDF[p.status] || PROJECT_STATUS_META_PDF.planificacion;
+        return [
+          p.code || '—',
+          p.name || '—',
+          p.leadName || '—',
+          p.entityName || 'Interno',
+          { text: sm.label, color: sm.color, bold: true },
+          { text: `${pct}%`, color: pct === 100 ? PDF_COLORS.resuelto : PDF_COLORS.slate900, bold: true },
+          formatEsIsoDate(p.targetDate),
+        ];
+      }),
+    });
+  }
+
+  pdf.finalizeFooters(`${workspaceName} · Cartera de proyectos · ${generatedAt}`);
+  return {
+    blob: pdf.toBlob(),
+    filename: `informe-cartera-proyectos-${todayIso}.pdf`,
+    pageCount: pdf.pages.length,
+  };
+}
+
 export function triggerBlobDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

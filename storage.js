@@ -25,6 +25,9 @@ export const ENTITY_CATEGORIES = Object.freeze(['ayuntamiento', 'elm', 'mancomun
 export const APP_THEMES = Object.freeze(['esmeralda-nordica', 'pizarra-suave', 'arena-editorial', 'obsidiana']);
 export const NOTE_COLORS = Object.freeze(['amarillo', 'menta', 'cielo', 'rosa', 'lavanda', 'melocoton']);
 export const NOTE_CATEGORIES = Object.freeze(['general', 'recordatorio', 'llamada', 'reunion', 'idea']);
+export const PROJECT_STATUSES = Object.freeze(['planificacion', 'en_curso', 'en_pausa', 'completado', 'cancelado']);
+export const PROJECT_DOC_CATEGORIES = Object.freeze(['pliego', 'acta', 'informe', 'tecnico', 'otro']);
+export const PROJECT_LOG_TYPES = Object.freeze(['avance', 'decision', 'reunion', 'riesgo']);
 export const ORG_LEVELS = Object.freeze(['jefe_servicio', 'jefe_seccion', 'jefe_negociado', 'administrativo']);
 export const ORG_SECTIONS = Object.freeze([
   'Dirección del Servicio',
@@ -957,6 +960,206 @@ export function subscribeChatMessages(onChange) {
 }
 
 // ============================================================================
+// 10C. GESTOR DE PROYECTOS (Supabase `public.projects`)
+// ============================================================================
+
+function formatSupabaseProjectsError(error) {
+  if (!error) return 'Error desconocido en Supabase (projects).';
+  const code = String(error.code || '');
+  const msg = String(error.message || '');
+  if (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    (msg.toLowerCase().includes('projects') && msg.toLowerCase().includes('not'))
+  ) {
+    return 'La tabla "projects" aún no existe en Supabase. Ejecuta el archivo supabase_projects.sql en el SQL Editor de Supabase.';
+  }
+  if (code === '42501') {
+    return 'Acceso restringido en "projects". Solo el Jefe de Servicio y los administradores configurados pueden gestionar proyectos.';
+  }
+  return `Supabase (projects): ${code ? `[${code}] ` : ''}${msg || 'error inesperado'}`;
+}
+
+function normalizeProject(raw) {
+  const now = new Date().toISOString();
+  const status = PROJECT_STATUSES.includes(raw?.status) ? raw.status : 'planificacion';
+  const priority = ITEM_PRIORITIES.includes(raw?.priority) ? raw.priority : 'media';
+  const safeArray = (val) => (Array.isArray(val) ? val : []);
+  return {
+    id: String(raw?.id || generateId('prj')),
+    code: String(raw?.code || '').trim(),
+    name: String(raw?.name || '').trim(),
+    description: String(raw?.description || '').trim(),
+    status,
+    priority,
+    leadName: String(raw?.leadName ?? raw?.lead_name ?? '').trim(),
+    teamMembers: safeArray(raw?.teamMembers ?? raw?.team_members)
+      .map((m) => String(m || '').trim())
+      .filter(Boolean),
+    entityCode: String(raw?.entityCode ?? raw?.entity_code ?? '').trim(),
+    entityName: String(raw?.entityName ?? raw?.entity_name ?? '').trim(),
+    startDate: String(raw?.startDate ?? raw?.start_date ?? '').trim(),
+    targetDate: String(raw?.targetDate ?? raw?.target_date ?? '').trim(),
+    objectives: safeArray(raw?.objectives).map((o) => ({
+      id: String(o?.id || generateId('obj')),
+      title: String(o?.title || '').trim(),
+      targetMetric: String(o?.targetMetric || '').trim(),
+      done: Boolean(o?.done),
+      createdAt: o?.createdAt || now,
+    })),
+    milestones: safeArray(raw?.milestones).map((m) => ({
+      id: String(m?.id || generateId('mil')),
+      title: String(m?.title || '').trim(),
+      dueDate: String(m?.dueDate ?? m?.targetDate ?? '').trim(),
+      status: ['pendiente', 'en_curso', 'completado'].includes(m?.status) ? m.status : 'pendiente',
+      notes: String(m?.notes || '').trim(),
+    })),
+    linkedItemIds: Array.from(
+      new Set(
+        safeArray(raw?.linkedItemIds ?? raw?.linked_item_ids)
+          .map((id) => String(id || '').trim())
+          .filter(Boolean)
+      )
+    ),
+    trackingLog: safeArray(raw?.trackingLog ?? raw?.tracking_log).map((t) => ({
+      id: String(t?.id || generateId('trk')),
+      date: String(t?.date || now.slice(0, 10)).trim(),
+      author: String(t?.author || '').trim(),
+      type: PROJECT_LOG_TYPES.includes(t?.type) ? t.type : 'avance',
+      note: String(t?.note || '').trim(),
+      createdAt: t?.createdAt || now,
+    })),
+    documents: safeArray(raw?.documents).map((d) => {
+      const name = String(d?.name || 'Documento').trim();
+      const dotIdx = name.lastIndexOf('.');
+      const inferredExt =
+        dotIdx > 0 && dotIdx < name.length - 1 ? name.slice(dotIdx + 1).toLowerCase().slice(0, 12) : '';
+      return {
+        id: String(d?.id || generateId('pdoc')),
+        name,
+        category: PROJECT_DOC_CATEGORIES.includes(d?.category) ? d.category : 'otro',
+        size: Number(d?.size || 0),
+        mimeType: String(d?.mimeType || 'application/octet-stream'),
+        extension: String(d?.extension || inferredExt || '').toLowerCase(),
+        storageKey: String(d?.storageKey || ''),
+        uploadedBy: String(d?.uploadedBy || '').trim(),
+        uploadedAt: d?.uploadedAt || now,
+      };
+    }),
+    createdBy: String(raw?.createdBy ?? raw?.created_by ?? currentAuthEmail ?? '').trim().toLowerCase(),
+    createdAt: raw?.createdAt || raw?.created_at || now,
+    updatedAt: raw?.updatedAt || raw?.updated_at || now,
+  };
+}
+
+function mapProjectFromDb(row) {
+  return normalizeProject(row);
+}
+
+function mapProjectToDb(prj) {
+  const n = normalizeProject(prj);
+  return {
+    id: n.id,
+    code: n.code,
+    name: n.name,
+    description: n.description,
+    status: n.status,
+    priority: n.priority,
+    lead_name: n.leadName,
+    team_members: n.teamMembers,
+    entity_code: n.entityCode,
+    entity_name: n.entityName,
+    start_date: n.startDate,
+    target_date: n.targetDate,
+    objectives: n.objectives,
+    milestones: n.milestones,
+    linked_item_ids: n.linkedItemIds,
+    tracking_log: n.trackingLog,
+    documents: n.documents,
+    created_by: n.createdBy,
+    created_at: n.createdAt,
+    updated_at: n.updatedAt,
+  };
+}
+
+export async function getProjects() {
+  await requireAuth();
+  const { data, error } = await supabase
+    .from('projects')
+    .select('*')
+    .order('updated_at', { ascending: false });
+  if (error) throw new Error(formatSupabaseProjectsError(error));
+  return (data || []).map(mapProjectFromDb);
+}
+
+export async function saveProject(projectData) {
+  await requireAuth();
+  const now = new Date().toISOString();
+  const isUpdate = Boolean(projectData && projectData.id);
+  const cleanName = String(projectData?.name || '').trim();
+  if (!cleanName) throw new Error('El proyecto necesita un nombre.');
+
+  let code = String(projectData?.code || '').trim();
+  if (!code) {
+    const existing = await getProjects().catch(() => []);
+    let maxNum = 0;
+    for (const p of existing) {
+      const m = String(p.code || '').match(/(\d+)$/);
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    }
+    code = `PRY-${String(maxNum + 1).padStart(3, '0')}`;
+  }
+
+  let resolvedEntityName = String(projectData?.entityName || '').trim();
+  const cleanEntityCode = String(projectData?.entityCode || '').trim();
+  if (cleanEntityCode && !resolvedEntityName) {
+    const entities = await getEntities();
+    const match = entities.find((e) => e.code === cleanEntityCode);
+    if (match) resolvedEntityName = match.name;
+  } else if (!cleanEntityCode) {
+    resolvedEntityName = '';
+  }
+
+  const normalized = normalizeProject({
+    ...projectData,
+    code,
+    name: cleanName,
+    entityCode: cleanEntityCode,
+    entityName: resolvedEntityName,
+    createdBy: isUpdate
+      ? String(projectData.createdBy || currentAuthEmail || '').trim().toLowerCase()
+      : String(currentAuthEmail || '').trim().toLowerCase(),
+    updatedAt: now,
+  });
+
+  const dbRow = mapProjectToDb(normalized);
+  const query = isUpdate
+    ? supabase.from('projects').update(dbRow).eq('id', normalized.id).select().single()
+    : supabase.from('projects').insert(dbRow).select().single();
+
+  const { data, error } = await query;
+  if (error) throw new Error(formatSupabaseProjectsError(error));
+  return mapProjectFromDb(data);
+}
+
+export async function deleteProject(id) {
+  await requireAuth();
+  const { data: currentRow } = await supabase.from('projects').select('documents').eq('id', id).single();
+  if (currentRow && Array.isArray(currentRow.documents)) {
+    const keys = currentRow.documents.map((d) => d.storageKey).filter(Boolean);
+    if (keys.length > 0) {
+      await supabase.storage.from('attachments').remove(keys);
+    }
+  }
+  const { data, error } = await supabase.from('projects').delete().eq('id', id).select('id');
+  if (error) throw new Error(formatSupabaseProjectsError(error));
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new Error('No tienes permiso para eliminar este proyecto.');
+  }
+  return { deleted: true, id };
+}
+
+// ============================================================================
 // 11. CONFIGURACIÓN Y EXPORTACIÓN / IMPORTACIÓN JSON
 // ============================================================================
 function normalizeAdminEmails(raw) {
@@ -1155,6 +1358,9 @@ export const storage = Object.freeze({
   deleteChatMessage,
   deleteChatThread,
   subscribeChatMessages,
+  getProjects,
+  saveProject,
+  deleteProject,
   getSettings,
   saveSettings,
   exportSnapshot,

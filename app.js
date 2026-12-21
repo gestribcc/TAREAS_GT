@@ -11,10 +11,15 @@ import {
   ORG_STRUCTURE,
   MAX_ATTACHMENT_BYTES,
   NOTE_COLORS,
+  PROJECT_STATUSES,
+  PROJECT_DOC_CATEGORIES,
+  PROJECT_LOG_TYPES,
 } from './storage.js';
 import {
   buildUserPdfReport,
   buildSectionPdfReport,
+  buildProjectPdfReport,
+  buildProjectsPortfolioPdfReport,
   filterItemsForPdf,
   triggerBlobDownload,
   openPdfPreviewTab,
@@ -99,6 +104,29 @@ const NOTE_COLOR_META = Object.freeze({
   melocoton: { label: 'Melocotón' },
 });
 
+const PROJECT_STATUS_META = Object.freeze({
+  planificacion: { label: 'Planificación' },
+  en_curso: { label: 'En curso' },
+  en_pausa: { label: 'En pausa' },
+  completado: { label: 'Completado' },
+  cancelado: { label: 'Cancelado' },
+});
+
+const PROJECT_LOG_META = Object.freeze({
+  avance: { label: 'Avance' },
+  decision: { label: 'Decisión' },
+  reunion: { label: 'Reunión' },
+  riesgo: { label: 'Riesgo / Bloqueo' },
+});
+
+const PROJECT_DOC_CATEGORY_META = Object.freeze({
+  pliego: { label: 'Pliego / Memoria' },
+  acta: { label: 'Acta' },
+  informe: { label: 'Informe' },
+  tecnico: { label: 'Técnico' },
+  otro: { label: 'General' },
+});
+
 const SECTION_META = Object.freeze({
   resumen: {
     eyebrow: 'ESPACIO OPERATIVO · PANEL DE CONTROL',
@@ -141,6 +169,12 @@ const SECTION_META = Object.freeze({
     title: 'Estadísticas y gráficos',
     subtitle: 'Evolución por fases, estado de plazos, distribución por prioridad, carga del equipo, secciones, entidades y notas.',
     ctaLabel: 'Nuevo registro',
+  },
+  proyectos: {
+    eyebrow: 'EXPLORAR · DIRECCIÓN DE PROYECTOS',
+    title: 'Gestor de proyectos',
+    subtitle: 'Planificación estratégica con responsables, objetivos, hitos, tareas vinculadas, seguimiento, gestión documental e informes PDF.',
+    ctaLabel: 'Nuevo proyecto',
   },
   chat: {
     eyebrow: 'EXPLORAR · MENSAJERÍA EN EQUIPO',
@@ -270,6 +304,16 @@ const state = {
   chatFilter: 'all',
   chatMobileView: 'list',
   chatUnsubscribe: null,
+  projects: [],
+  projectsLoadError: null,
+  activeProjectId: null,
+  projectDetailTab: 'overview',
+  projectSearch: '',
+  projectFilterStatus: 'all',
+  projectFilterEntityScope: 'all',
+  projectFilterLead: 'all',
+  editingProjectId: null,
+  pendingProjectLinkId: null,
   confirmAction: null,
   draggedItemId: null,
 };
@@ -290,11 +334,13 @@ const dom = {
   navCountIncidencias: $('navCountIncidencias'),
   navCountNotas: $('navCountNotas'),
   navCountCalendario: $('navCountCalendario'),
+  navCountProyectos: $('navCountProyectos'),
   navCountChat: $('navCountChat'),
   navCountEquipo: $('navCountEquipo'),
   navCountColaboradores: $('navCountColaboradores'),
   navCountEntidades: $('navCountEntidades'),
   navEstadisticas: $('navEstadisticas'),
+  navProyectos: $('navProyectos'),
   navGroupSistema: $('navGroupSistema'),
   navConfiguracion: $('navConfiguracion'),
 
@@ -314,11 +360,70 @@ const dom = {
   sectionNotas: $('sectionNotas'),
   sectionCalendario: $('sectionCalendario'),
   sectionEstadisticas: $('sectionEstadisticas'),
+  sectionProyectos: $('sectionProyectos'),
   sectionChat: $('sectionChat'),
   sectionEquipo: $('sectionEquipo'),
   sectionColaboradores: $('sectionColaboradores'),
   sectionEntidades: $('sectionEntidades'),
   sectionConfiguracion: $('sectionConfiguracion'),
+
+  // Sección Proyectos
+  projectsSetupBanner: $('projectsSetupBanner'),
+  projectsSetupBannerMsg: $('projectsSetupBannerMsg'),
+  btnRetryProjectsLoad: $('btnRetryProjectsLoad'),
+  projectsPortfolioView: $('projectsPortfolioView'),
+  projectDetailView: $('projectDetailView'),
+  projMetricTotal: $('projMetricTotal'),
+  projMetricTotalMeta: $('projMetricTotalMeta'),
+  projMetricActive: $('projMetricActive'),
+  projMetricActiveMeta: $('projMetricActiveMeta'),
+  projMetricMilestones: $('projMetricMilestones'),
+  projMetricMilestonesMeta: $('projMetricMilestonesMeta'),
+  projMetricCompleted: $('projMetricCompleted'),
+  projMetricCompletedMeta: $('projMetricCompletedMeta'),
+  projectSearchInput: $('projectSearchInput'),
+  projectFilterStatus: $('projectFilterStatus'),
+  projectFilterEntityScope: $('projectFilterEntityScope'),
+  projectFilterLead: $('projectFilterLead'),
+  btnProjectsPortfolioPdf: $('btnProjectsPortfolioPdf'),
+  btnNewProject: $('btnNewProject'),
+  projectsGrid: $('projectsGrid'),
+  btnBackToProjects: $('btnBackToProjects'),
+  projectDetailTopActions: $('projectDetailTopActions'),
+  projectDetailHeader: $('projectDetailHeader'),
+  projectDetailTabs: $('projectDetailTabs'),
+  projectDetailBody: $('projectDetailBody'),
+  projTabCountObj: $('projTabCountObj'),
+  projTabCountMilestones: $('projTabCountMilestones'),
+  projTabCountTasks: $('projTabCountTasks'),
+  projTabCountLog: $('projTabCountLog'),
+  projTabCountDocs: $('projTabCountDocs'),
+
+  // Modal Proyecto
+  projectModalBackdrop: $('projectModalBackdrop'),
+  projectModalTitle: $('projectModalTitle'),
+  projectModalSubtitle: $('projectModalSubtitle'),
+  btnCloseProjectModal: $('btnCloseProjectModal'),
+  projectForm: $('projectForm'),
+  projectId: $('projectId'),
+  projectName: $('projectName'),
+  projectNameError: $('projectNameError'),
+  projectStatus: $('projectStatus'),
+  projectPriority: $('projectPriority'),
+  projectLead: $('projectLead'),
+  projectEntityPicker: $('projectEntityPicker'),
+  projectEntityCode: $('projectEntityCode'),
+  projectEntitySearch: $('projectEntitySearch'),
+  projectEntityDropdown: $('projectEntityDropdown'),
+  btnClearProjectEntity: $('btnClearProjectEntity'),
+  projectEntityHint: $('projectEntityHint'),
+  projectStartDate: $('projectStartDate'),
+  projectTargetDate: $('projectTargetDate'),
+  projectTeamMembersGrid: $('projectTeamMembersGrid'),
+  projectDescription: $('projectDescription'),
+  btnDeleteProjectModal: $('btnDeleteProjectModal'),
+  btnCancelProjectModal: $('btnCancelProjectModal'),
+  btnSubmitProject: $('btnSubmitProject'),
 
   // Sección Resumen (Dashboard + Gráfica de líneas)
   dashTotal: $('dashTotal'),
@@ -1050,6 +1155,10 @@ function isCurrentUserServiceChief() {
   );
 }
 
+function canCurrentUserAccessProjects() {
+  return isCurrentUserServiceChief() || isCurrentUserChatAdmin();
+}
+
 function getPersonalOrChiefItems() {
   if (isCurrentUserServiceChief()) return state.items;
   const myName = resolveLoggedInMemberName();
@@ -1060,10 +1169,14 @@ function getPersonalOrChiefItems() {
 
 function updateSettingsNavVisibility() {
   const isChief = isCurrentUserServiceChief();
+  const canProjects = canCurrentUserAccessProjects();
   if (dom.navGroupSistema) dom.navGroupSistema.hidden = !isChief;
   if (dom.navConfiguracion) dom.navConfiguracion.hidden = !isChief;
   if (dom.navEstadisticas) dom.navEstadisticas.hidden = !isChief;
+  if (dom.navProyectos) dom.navProyectos.hidden = !canProjects;
   if (!isChief && (state.section === 'configuracion' || state.section === 'estadisticas')) {
+    setActiveSection('resumen');
+  } else if (!canProjects && state.section === 'proyectos') {
     setActiveSection('resumen');
   }
 }
@@ -1085,6 +1198,14 @@ function setActiveSection(sectionKey) {
   if (sectionKey === 'estadisticas' && !isCurrentUserServiceChief()) {
     showToast('Solo el Jefe de Servicio puede acceder a la pantalla de Estadísticas.', { variant: 'error' });
     if (state.section === 'estadisticas') {
+      sectionKey = 'resumen';
+    } else {
+      return;
+    }
+  }
+  if (sectionKey === 'proyectos' && !canCurrentUserAccessProjects()) {
+    showToast('Solo el Jefe de Servicio y los administradores pueden acceder a Proyectos.', { variant: 'error' });
+    if (state.section === 'proyectos') {
       sectionKey = 'resumen';
     } else {
       return;
@@ -1131,6 +1252,9 @@ function setActiveSection(sectionKey) {
   if (dom.sectionEstadisticas) {
     dom.sectionEstadisticas.hidden = sectionKey !== 'estadisticas' || !isCurrentUserServiceChief();
   }
+  if (dom.sectionProyectos) {
+    dom.sectionProyectos.hidden = sectionKey !== 'proyectos' || !canCurrentUserAccessProjects();
+  }
   if (dom.sectionChat) dom.sectionChat.hidden = sectionKey !== 'chat';
   dom.sectionEquipo.hidden = sectionKey !== 'equipo';
   dom.sectionColaboradores.hidden = sectionKey !== 'colaboradores';
@@ -1143,6 +1267,8 @@ function setActiveSection(sectionKey) {
   renderAll();
   if (sectionKey === 'chat') {
     refreshChatMessages({ silent: true });
+  } else if (sectionKey === 'proyectos' && canCurrentUserAccessProjects()) {
+    refreshProjects({ silent: true });
   }
 }
 
@@ -1189,6 +1315,11 @@ function updateSidebarCounts() {
   dom.navCountIncidencias.classList.toggle('has-alert', critOpen > 0);
   if (dom.navCountNotas) dom.navCountNotas.textContent = String(activeNotesCount);
   if (dom.navCountCalendario) dom.navCountCalendario.textContent = String(calDatedOpenCount);
+  if (dom.navCountProyectos) {
+    dom.navCountProyectos.textContent = String(
+      canCurrentUserAccessProjects() ? state.projects.length : 0
+    );
+  }
   if (dom.navCountChat) {
     dom.navCountChat.textContent = String(unreadChatCount);
     dom.navCountChat.classList.toggle('has-unread', unreadChatCount > 0);
@@ -6036,6 +6167,1180 @@ function renderSettingsSection() {
 }
 
 /* ==========================================================================
+   Sección Proyectos (Jefe de Servicio y Administradores)
+   ========================================================================== */
+
+function createProjectSubId(prefix = 'p') {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function getProjectById(projectId) {
+  return state.projects.find((p) => p.id === projectId) || null;
+}
+
+function getLinkedItemsForProject(project) {
+  if (!project) return [];
+  const idSet = new Set(Array.isArray(project.linkedItemIds) ? project.linkedItemIds : []);
+  return state.items.filter((i) => idSet.has(i.id));
+}
+
+function computeProjectProgress(project) {
+  const objectives = Array.isArray(project?.objectives) ? project.objectives : [];
+  const milestones = Array.isArray(project?.milestones) ? project.milestones : [];
+  const linkedItems = getLinkedItemsForProject(project);
+
+  const objDone = objectives.filter((o) => o.done).length;
+  const milDone = milestones.filter((m) => m.status === 'completado').length;
+  const tasksDone = linkedItems.filter((i) => i.status === 'resuelto').length;
+
+  let pctSum = 0;
+  let buckets = 0;
+  if (objectives.length > 0) {
+    pctSum += (objDone / objectives.length) * 100;
+    buckets += 1;
+  }
+  if (milestones.length > 0) {
+    pctSum += (milDone / milestones.length) * 100;
+    buckets += 1;
+  }
+  if (linkedItems.length > 0) {
+    pctSum += (tasksDone / linkedItems.length) * 100;
+    buckets += 1;
+  }
+
+  const pct =
+    buckets > 0
+      ? Math.round(pctSum / buckets)
+      : project?.status === 'completado'
+        ? 100
+        : 0;
+
+  return {
+    pct,
+    objTotal: objectives.length,
+    objDone,
+    milTotal: milestones.length,
+    milDone,
+    tasksTotal: linkedItems.length,
+    tasksDone,
+    docsTotal: Array.isArray(project?.documents) ? project.documents.length : 0,
+    logTotal: Array.isArray(project?.trackingLog) ? project.trackingLog.length : 0,
+  };
+}
+
+async function refreshProjects({ silent = false } = {}) {
+  if (!canCurrentUserAccessProjects()) {
+    state.projects = [];
+    state.projectsLoadError = null;
+    return;
+  }
+  try {
+    state.projects = await storage.getProjects();
+    state.projectsLoadError = null;
+  } catch (err) {
+    state.projects = [];
+    state.projectsLoadError =
+      err?.message || 'Ejecuta supabase_projects.sql en el SQL Editor de Supabase para activar Proyectos.';
+    if (!silent) {
+      showToast(state.projectsLoadError, { variant: 'error' });
+    }
+  }
+  if (state.activeProjectId && !getProjectById(state.activeProjectId)) {
+    state.activeProjectId = null;
+  }
+  renderAll();
+}
+
+function getFilteredProjects() {
+  const q = normalizeSearchText(state.projectSearch);
+  return state.projects.filter((proj) => {
+    if (state.projectFilterStatus !== 'all' && proj.status !== state.projectFilterStatus) {
+      return false;
+    }
+    if (state.projectFilterEntityScope === 'with_entity' && !proj.entityCode) {
+      return false;
+    }
+    if (state.projectFilterEntityScope === 'internal' && proj.entityCode) {
+      return false;
+    }
+    if (state.projectFilterLead !== 'all') {
+      const leadClean = String(proj.leadName || '').trim().toLowerCase();
+      if (leadClean !== state.projectFilterLead.toLowerCase()) return false;
+    }
+    if (q) {
+      const haystack = normalizeSearchText(
+        `${proj.code} ${proj.name} ${proj.description} ${proj.leadName} ${proj.entityCode} ${proj.entityName} ${(proj.teamMembers || []).join(' ')}`
+      );
+      if (!haystack.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function syncProjectLeadFilters() {
+  if (!dom.projectFilterLead) return;
+  const leads = new Set();
+  state.projects.forEach((p) => {
+    if (p.leadName) leads.add(p.leadName);
+  });
+  const sorted = Array.from(leads).sort((a, b) => a.localeCompare(b, 'es'));
+  const current = state.projectFilterLead || 'all';
+  dom.projectFilterLead.innerHTML = [
+    '<option value="all">Responsable: Todos</option>',
+    ...sorted.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`),
+  ].join('');
+  if (current !== 'all' && sorted.includes(current)) {
+    dom.projectFilterLead.value = current;
+  } else {
+    state.projectFilterLead = 'all';
+    dom.projectFilterLead.value = 'all';
+  }
+}
+
+function renderProjectsSection() {
+  if (!dom.sectionProyectos) return;
+  if (!canCurrentUserAccessProjects()) {
+    dom.sectionProyectos.hidden = true;
+    return;
+  }
+
+  if (dom.projectsSetupBanner) {
+    dom.projectsSetupBanner.hidden = !state.projectsLoadError;
+    if (state.projectsLoadError && dom.projectsSetupBannerMsg) {
+      dom.projectsSetupBannerMsg.textContent = state.projectsLoadError;
+    }
+  }
+
+  const activeProject = state.activeProjectId ? getProjectById(state.activeProjectId) : null;
+  if (activeProject) {
+    if (dom.projectsPortfolioView) dom.projectsPortfolioView.hidden = true;
+    if (dom.projectDetailView) dom.projectDetailView.hidden = false;
+    renderProjectDetail(activeProject);
+  } else {
+    state.activeProjectId = null;
+    if (dom.projectsPortfolioView) dom.projectsPortfolioView.hidden = false;
+    if (dom.projectDetailView) dom.projectDetailView.hidden = true;
+    renderProjectsPortfolio();
+  }
+}
+
+function renderProjectsPortfolio() {
+  syncProjectLeadFilters();
+  const all = state.projects;
+  const today = getTodayIso();
+
+  const withEntity = all.filter((p) => Boolean(p.entityCode)).length;
+  const internalCount = all.length - withEntity;
+  const activeCount = all.filter((p) => p.status === 'en_curso').length;
+  const planCount = all.filter((p) => p.status === 'planificacion').length;
+  const completedCount = all.filter((p) => p.status === 'completado').length;
+  const completedPct = all.length > 0 ? Math.round((completedCount / all.length) * 100) : 0;
+
+  let totalMilestones = 0;
+  let doneMilestones = 0;
+  let overdueMilestones = 0;
+  all.forEach((p) => {
+    (p.milestones || []).forEach((m) => {
+      totalMilestones += 1;
+      if (m.status === 'completado') {
+        doneMilestones += 1;
+      } else if (m.dueDate && m.dueDate < today) {
+        overdueMilestones += 1;
+      }
+    });
+  });
+
+  if (dom.projMetricTotal) dom.projMetricTotal.textContent = String(all.length);
+  if (dom.projMetricTotalMeta) {
+    dom.projMetricTotalMeta.textContent = `${withEntity} con entidad · ${internalCount} internos`;
+  }
+  if (dom.projMetricActive) dom.projMetricActive.textContent = String(activeCount);
+  if (dom.projMetricActiveMeta) {
+    dom.projMetricActiveMeta.textContent = `${planCount} en planificación`;
+  }
+  if (dom.projMetricMilestones) {
+    dom.projMetricMilestones.textContent = `${doneMilestones}/${totalMilestones}`;
+  }
+  if (dom.projMetricMilestonesMeta) {
+    dom.projMetricMilestonesMeta.textContent =
+      overdueMilestones > 0 ? `${overdueMilestones} vencidos` : 'Todos en plazo';
+  }
+  if (dom.projMetricCompleted) dom.projMetricCompleted.textContent = String(completedCount);
+  if (dom.projMetricCompletedMeta) {
+    dom.projMetricCompletedMeta.textContent = `${completedPct}% de la cartera`;
+  }
+
+  const filtered = getFilteredProjects();
+  if (!dom.projectsGrid) return;
+
+  if (filtered.length === 0) {
+    dom.projectsGrid.innerHTML = `
+      <div class="projects-empty-state" style="grid-column:1 / -1">
+        <div class="projects-empty-state__icon" aria-hidden="true">📂</div>
+        <h3 class="projects-empty-state__title">${
+          all.length === 0
+            ? 'Aún no hay proyectos creados'
+            : 'Ningún proyecto coincide con los filtros'
+        }</h3>
+        <p class="projects-empty-state__desc">${
+          all.length === 0
+            ? 'Crea tu primer proyecto vinculado a una entidad delegante o como iniciativa interna del servicio, con responsables, objetivos, hitos, tareas vinculadas, seguimiento y gestión documental.'
+            : 'Ajusta el buscador o limpia los filtros de estado, ámbito o responsable para ver otros proyectos.'
+        }</p>
+        ${
+          all.length === 0
+            ? '<button type="button" class="btn btn--primary btn--sm" data-proj-create-empty="1">+ Crear primer proyecto</button>'
+            : '<button type="button" class="btn btn--secondary btn--sm" data-proj-clear-filters="1">Limpiar filtros</button>'
+        }
+      </div>
+    `;
+    return;
+  }
+
+  dom.projectsGrid.innerHTML = filtered
+    .map((proj) => {
+      const progress = computeProjectProgress(proj);
+      const stMeta = PROJECT_STATUS_META[proj.status] || PROJECT_STATUS_META.planificacion;
+      const prMeta = PRIORITY_CONFIG[proj.priority] || PRIORITY_CONFIG.media;
+      const scopeLabel = proj.entityCode
+        ? `🏛 ${proj.entityName || proj.entityCode}`
+        : '🏢 Proyecto interno';
+      const teamExtra =
+        Array.isArray(proj.teamMembers) && proj.teamMembers.length > 0
+          ? ` +${proj.teamMembers.length}`
+          : '';
+      const dateSpan =
+        proj.startDate || proj.targetDate
+          ? `${proj.startDate || '—'} → ${proj.targetDate || '—'}`
+          : 'Sin fechas definidas';
+
+      return `
+        <article class="project-card" data-project-open="${escapeHtml(proj.id)}">
+          <div class="project-card__top">
+            <div class="project-card__code-row">
+              <span class="project-code-badge">${escapeHtml(proj.code)}</span>
+              <span class="project-status-pill project-status-pill--${escapeHtml(proj.status)}">${escapeHtml(stMeta.label)}</span>
+            </div>
+            <span class="priority-badge priority-badge--${escapeHtml(proj.priority)}">${escapeHtml(prMeta.label)}</span>
+          </div>
+
+          <div>
+            <h3 class="project-card__title">${escapeHtml(proj.name)}</h3>
+            ${
+              proj.description
+                ? `<p class="project-card__desc">${escapeHtml(proj.description)}</p>`
+                : ''
+            }
+          </div>
+
+          <div class="project-card__meta-tags">
+            <span class="project-scope-tag${proj.entityCode ? ' project-scope-tag--entity' : ''}">${escapeHtml(scopeLabel)}</span>
+            <span class="project-scope-tag">📅 ${escapeHtml(dateSpan)}</span>
+          </div>
+
+          <div class="project-progress-row">
+            <div class="project-progress-row__head">
+              <span>Avance global</span>
+              <span class="project-progress-row__pct">${progress.pct}%</span>
+            </div>
+            <div class="project-progress-track">
+              <div class="project-progress-fill" style="width:${progress.pct}%"></div>
+            </div>
+          </div>
+
+          <div class="project-card__stats">
+            <div class="project-mini-stat">
+              <span class="project-mini-stat__val">${progress.objDone}/${progress.objTotal}</span>
+              <span class="project-mini-stat__lbl">Objetivos</span>
+            </div>
+            <div class="project-mini-stat">
+              <span class="project-mini-stat__val">${progress.milDone}/${progress.milTotal}</span>
+              <span class="project-mini-stat__lbl">Hitos</span>
+            </div>
+            <div class="project-mini-stat">
+              <span class="project-mini-stat__val">${progress.tasksDone}/${progress.tasksTotal}</span>
+              <span class="project-mini-stat__lbl">Tareas</span>
+            </div>
+            <div class="project-mini-stat">
+              <span class="project-mini-stat__val">${progress.docsTotal}</span>
+              <span class="project-mini-stat__lbl">Docs</span>
+            </div>
+          </div>
+
+          <div class="project-card__footer">
+            <div class="project-card__lead">
+              <span class="avatar avatar--xs">${escapeHtml(getInitials(proj.leadName || 'PR'))}</span>
+              <span class="project-card__lead-name" title="${escapeHtml(proj.leadName || 'Sin responsable')}">${escapeHtml(proj.leadName || 'Sin responsable')}${escapeHtml(teamExtra)}</span>
+            </div>
+            <div class="project-card__actions">
+              <button type="button" class="btn btn--ghost btn--xs" data-project-pdf="${escapeHtml(proj.id)}" title="Descargar informe PDF del proyecto">📄 PDF</button>
+              <button type="button" class="btn btn--secondary btn--xs" data-project-edit="${escapeHtml(proj.id)}">Editar</button>
+              <button type="button" class="btn btn--primary btn--xs" data-project-open-btn="${escapeHtml(proj.id)}">Abrir →</button>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+function renderProjectDetail(project) {
+  const progress = computeProjectProgress(project);
+  const prMeta = PRIORITY_CONFIG[project.priority] || PRIORITY_CONFIG.media;
+  const scopeText = project.entityCode
+    ? `🏛 ${project.entityName || project.entityCode} (${project.entityCode})`
+    : '🏢 Proyecto interno del servicio (sin entidad)';
+
+  if (dom.projectDetailTopActions) {
+    dom.projectDetailTopActions.innerHTML = `
+      <button type="button" class="btn btn--emerald-ghost btn--sm" data-proj-detail-pdf="1">
+        📄 Informe PDF
+      </button>
+      <button type="button" class="btn btn--secondary btn--sm" data-proj-detail-edit="1">
+        ✎ Editar proyecto
+      </button>
+      <button type="button" class="btn btn--danger-ghost btn--sm" data-proj-detail-delete="1">
+        Eliminar
+      </button>
+    `;
+  }
+
+  const teamChipsHtml =
+    Array.isArray(project.teamMembers) && project.teamMembers.length > 0
+      ? project.teamMembers
+          .map((m) => `<span class="project-team-chip">${escapeHtml(m)}</span>`)
+          .join('')
+      : '<span style="color:var(--text-muted);font-size:0.8rem">Solo responsable principal</span>';
+
+  if (dom.projectDetailHeader) {
+    dom.projectDetailHeader.innerHTML = `
+      <div class="project-detail-hero">
+        <div class="project-detail-hero__top">
+          <div class="project-detail-hero__title-wrap">
+            <div class="project-card__code-row">
+              <span class="project-code-badge">${escapeHtml(project.code)}</span>
+              <span class="priority-badge priority-badge--${escapeHtml(project.priority)}">Prioridad ${escapeHtml(prMeta.label)}</span>
+              <span class="project-scope-tag${project.entityCode ? ' project-scope-tag--entity' : ''}">${escapeHtml(scopeText)}</span>
+            </div>
+            <h2 class="project-detail-hero__title">${escapeHtml(project.name)}</h2>
+          </div>
+
+          <div class="project-detail-hero__actions">
+            <label style="font-size:0.74rem;font-weight:700;color:var(--text-muted)">Estado:</label>
+            <select class="select select--sm" id="projectDetailQuickStatus" aria-label="Cambiar estado del proyecto">
+              ${PROJECT_STATUSES.map(
+                (st) =>
+                  `<option value="${st}"${project.status === st ? ' selected' : ''}>${escapeHtml(
+                    PROJECT_STATUS_META[st]?.label || st
+                  )}</option>`
+              ).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="project-progress-row">
+          <div class="project-progress-row__head">
+            <span>Progreso integrado (Objetivos ${progress.objDone}/${progress.objTotal} · Hitos ${progress.milDone}/${progress.milTotal} · Tareas ${progress.tasksDone}/${progress.tasksTotal})</span>
+            <span class="project-progress-row__pct">${progress.pct}%</span>
+          </div>
+          <div class="project-progress-track">
+            <div class="project-progress-fill" style="width:${progress.pct}%"></div>
+          </div>
+        </div>
+
+        <div class="project-detail-meta-strip">
+          <div class="project-meta-cell">
+            <span class="project-meta-cell__label">Responsable principal</span>
+            <span class="project-meta-cell__value">${escapeHtml(project.leadName || 'Sin asignar')}</span>
+          </div>
+          <div class="project-meta-cell">
+            <span class="project-meta-cell__label">Fecha inicio</span>
+            <span class="project-meta-cell__value">${escapeHtml(project.startDate || 'Sin definir')}</span>
+          </div>
+          <div class="project-meta-cell">
+            <span class="project-meta-cell__label">Fecha objetivo</span>
+            <span class="project-meta-cell__value">${escapeHtml(project.targetDate || 'Sin definir')}</span>
+          </div>
+          <div class="project-meta-cell">
+            <span class="project-meta-cell__label">Equipo colaborador</span>
+            <div class="project-team-chips">${teamChipsHtml}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (dom.projTabCountObj) dom.projTabCountObj.textContent = `${progress.objDone}/${progress.objTotal}`;
+  if (dom.projTabCountMilestones) {
+    dom.projTabCountMilestones.textContent = `${progress.milDone}/${progress.milTotal}`;
+  }
+  if (dom.projTabCountTasks) dom.projTabCountTasks.textContent = String(progress.tasksTotal);
+  if (dom.projTabCountLog) dom.projTabCountLog.textContent = String(progress.logTotal);
+  if (dom.projTabCountDocs) dom.projTabCountDocs.textContent = String(progress.docsTotal);
+
+  if (dom.projectDetailTabs) {
+    dom.projectDetailTabs.querySelectorAll('[data-project-tab]').forEach((btn) => {
+      const active = btn.dataset.projectTab === state.projectDetailTab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+  }
+
+  if (!dom.projectDetailBody) return;
+  if (state.projectDetailTab === 'overview') {
+    renderProjectOverviewTab(project);
+  } else if (state.projectDetailTab === 'milestones') {
+    renderProjectMilestonesTab(project);
+  } else if (state.projectDetailTab === 'tasks') {
+    renderProjectTasksTab(project);
+  } else if (state.projectDetailTab === 'tracking') {
+    renderProjectTrackingTab(project);
+  } else if (state.projectDetailTab === 'documents') {
+    renderProjectDocumentsTab(project);
+  }
+}
+
+function renderProjectOverviewTab(project) {
+  const objectives = Array.isArray(project.objectives) ? project.objectives : [];
+  const upcomingMilestones = (project.milestones || [])
+    .filter((m) => m.status !== 'completado')
+    .sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')))
+    .slice(0, 4);
+  const recentLogs = [...(project.trackingLog || [])]
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+    .slice(0, 3);
+  const today = getTodayIso();
+
+  dom.projectDetailBody.innerHTML = `
+    <div class="project-detail-grid-2">
+      <article class="panel-card">
+        <header class="panel-card__header">
+          <div>
+            <h3 class="panel-card__title">Objetivos del proyecto</h3>
+            <p class="panel-card__subtitle">Define metas medibles y marca su cumplimiento a medida que avanza el proyecto.</p>
+          </div>
+        </header>
+        <div class="panel-card__body">
+          <form class="project-inline-form" id="projectObjectiveForm" autocomplete="off">
+            <input type="text" id="projObjTitleInput" class="input" placeholder="Nuevo objetivo (ej. Migrar 100% del padrón de IBI)..." maxlength="200" required />
+            <input type="text" id="projObjMetricInput" class="input" placeholder="Indicador / meta opcional (ej. 100%, < 5 días)" maxlength="80" style="max-width:210px" />
+            <button type="submit" class="btn btn--primary btn--sm">+ Añadir</button>
+          </form>
+
+          <div class="project-list">
+            ${
+              objectives.length === 0
+                ? '<p style="color:var(--text-muted);font-size:0.84rem;margin:6px 0">Todavía no hay objetivos registrados. Añade el primero arriba.</p>'
+                : objectives
+                    .map(
+                      (obj) => `
+                  <div class="project-obj-item${obj.done ? ' is-done' : ''}">
+                    <input type="checkbox" class="project-obj-item__check" data-proj-obj-toggle="${escapeHtml(obj.id)}"${obj.done ? ' checked' : ''} aria-label="Marcar objetivo completado" />
+                    <div class="project-obj-item__body">
+                      <span class="project-obj-item__title">${escapeHtml(obj.title)}</span>
+                      ${
+                        obj.targetMetric
+                          ? `<span class="project-obj-item__metric">Meta: ${escapeHtml(obj.targetMetric)}</span>`
+                          : ''
+                      }
+                    </div>
+                    <button type="button" class="btn btn--ghost btn--xs" data-proj-obj-delete="${escapeHtml(obj.id)}" title="Eliminar objetivo">✕</button>
+                  </div>
+                `
+                    )
+                    .join('')
+            }
+          </div>
+        </div>
+      </article>
+
+      <div class="section-stack">
+        <article class="panel-card">
+          <header class="panel-card__header">
+            <h3 class="panel-card__title">Descripción y alcance</h3>
+          </header>
+          <div class="panel-card__body">
+            <p style="margin:0;font-size:0.86rem;line-height:1.55;color:var(--text-secondary);white-space:pre-wrap">${escapeHtml(
+              project.description || 'Sin descripción registrada. Pulsa «Editar proyecto» para añadir el alcance.'
+            )}</p>
+          </div>
+        </article>
+
+        <article class="panel-card">
+          <header class="panel-card__header">
+            <h3 class="panel-card__title">Próximos hitos pendientes</h3>
+            <button type="button" class="btn btn--ghost btn--xs" data-proj-jump-tab="milestones">Gestionar →</button>
+          </header>
+          <div class="panel-card__body">
+            ${
+              upcomingMilestones.length === 0
+                ? '<p style="color:var(--text-muted);font-size:0.82rem;margin:0">Sin hitos pendientes.</p>'
+                : `<div class="project-list">${upcomingMilestones
+                    .map((m) => {
+                      const overdue = m.dueDate && m.dueDate < today;
+                      return `
+                        <div class="project-milestone-item${overdue ? ' is-overdue' : ''}" style="padding:9px 11px">
+                          <div class="project-milestone-item__info">
+                            <span class="project-milestone-item__title" style="font-size:0.84rem">${escapeHtml(m.title)}</span>
+                            <span class="project-milestone-item__meta">
+                              <span>📅 ${escapeHtml(m.dueDate || 'Sin fecha')}</span>
+                              ${overdue ? '<span class="cal-overdue-mini">Vencido</span>' : ''}
+                            </span>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}</div>`
+            }
+          </div>
+        </article>
+
+        <article class="panel-card">
+          <header class="panel-card__header">
+            <h3 class="panel-card__title">Últimos apuntes de seguimiento</h3>
+            <button type="button" class="btn btn--ghost btn--xs" data-proj-jump-tab="tracking">Ver todo →</button>
+          </header>
+          <div class="panel-card__body">
+            ${
+              recentLogs.length === 0
+                ? '<p style="color:var(--text-muted);font-size:0.82rem;margin:0">Sin notas de seguimiento todavía.</p>'
+                : `<div class="project-list">${recentLogs
+                    .map(
+                      (l) => `
+                  <div class="project-log-entry project-log-entry--${escapeHtml(l.type || 'avance')}" style="padding:8px 11px">
+                    <div class="project-log-entry__head">
+                      <strong>${escapeHtml(PROJECT_LOG_META[l.type]?.label || 'Avance')} · ${escapeHtml(l.date || '')}</strong>
+                      <span>${escapeHtml(l.author || '')}</span>
+                    </div>
+                    <p class="project-log-entry__note" style="font-size:0.82rem">${escapeHtml(l.note)}</p>
+                  </div>
+                `
+                    )
+                    .join('')}</div>`
+            }
+          </div>
+        </article>
+      </div>
+    </div>
+  `;
+}
+
+function renderProjectMilestonesTab(project) {
+  const milestones = [...(project.milestones || [])].sort((a, b) =>
+    String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999'))
+  );
+  const today = getTodayIso();
+
+  dom.projectDetailBody.innerHTML = `
+    <article class="panel-card">
+      <header class="panel-card__header">
+        <div>
+          <h3 class="panel-card__title">Hitos del proyecto</h3>
+          <p class="panel-card__subtitle">Planifica entregables clave, fechas límite y controla su estado de ejecución.</p>
+        </div>
+      </header>
+      <div class="panel-card__body">
+        <form class="project-inline-form" id="projectMilestoneForm" autocomplete="off">
+          <input type="text" id="projMilTitleInput" class="input" placeholder="Título del hito (ej. Aprobación de pliego técnico)..." maxlength="160" required />
+          <input type="date" id="projMilDateInput" class="input" style="max-width:170px" aria-label="Fecha prevista del hito" />
+          <input type="text" id="projMilNotesInput" class="input" placeholder="Observaciones (opcional)" maxlength="240" />
+          <button type="submit" class="btn btn--primary btn--sm">+ Añadir hito</button>
+        </form>
+
+        <div class="project-list">
+          ${
+            milestones.length === 0
+              ? '<p style="color:var(--text-muted);font-size:0.84rem;margin:6px 0">No hay hitos planificados en este proyecto.</p>'
+              : milestones
+                  .map((m) => {
+                    const isDone = m.status === 'completado';
+                    const isOverdue = !isDone && m.dueDate && m.dueDate < today;
+                    return `
+                <div class="project-milestone-item${isDone ? ' is-completed' : ''}${isOverdue ? ' is-overdue' : ''}">
+                  <div class="project-milestone-item__info">
+                    <span class="project-milestone-item__title">${escapeHtml(m.title)}</span>
+                    <div class="project-milestone-item__meta">
+                      <span>📅 Fecha prevista: <strong>${escapeHtml(m.dueDate || 'Sin fecha')}</strong></span>
+                      ${isOverdue ? '<span class="cal-overdue-mini">Vencido</span>' : ''}
+                    </div>
+                    ${
+                      m.notes
+                        ? `<p style="margin:2px 0 0;font-size:0.8rem;color:var(--text-secondary)">${escapeHtml(m.notes)}</p>`
+                        : ''
+                    }
+                  </div>
+                  <div class="project-milestone-item__controls">
+                    <select class="select select--sm" data-proj-mil-status="${escapeHtml(m.id)}" aria-label="Estado del hito">
+                      <option value="pendiente"${m.status === 'pendiente' ? ' selected' : ''}>Pendiente</option>
+                      <option value="en_curso"${m.status === 'en_curso' ? ' selected' : ''}>En curso</option>
+                      <option value="completado"${m.status === 'completado' ? ' selected' : ''}>Completado</option>
+                    </select>
+                    <button type="button" class="btn btn--ghost btn--xs" data-proj-mil-delete="${escapeHtml(m.id)}" title="Eliminar hito">✕</button>
+                  </div>
+                </div>
+              `;
+                  })
+                  .join('')
+          }
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderProjectTasksTab(project) {
+  const linkedIds = new Set(Array.isArray(project.linkedItemIds) ? project.linkedItemIds : []);
+  const linkedItems = getLinkedItemsForProject(project);
+  const availableItems = state.items.filter((i) => !linkedIds.has(i.id));
+
+  dom.projectDetailBody.innerHTML = `
+    <article class="panel-card">
+      <header class="panel-card__header">
+        <div>
+          <h3 class="panel-card__title">Tareas, incidencias y subtareas vinculadas</h3>
+          <p class="panel-card__subtitle">Vincula tareas existentes del servicio o crea nuevas tareas directamente asociadas a este proyecto.</p>
+        </div>
+        <button type="button" class="btn btn--primary btn--sm" data-proj-create-task="1">
+          + Nueva tarea del proyecto
+        </button>
+      </header>
+      <div class="panel-card__body">
+        <form class="project-inline-form" id="projectLinkTaskForm">
+          <select id="projLinkTaskSelect" class="select" aria-label="Seleccionar tarea existente para vincular">
+            <option value="">Selecciona una tarea o incidencia existente para vincular...</option>
+            ${availableItems
+              .map((item) => {
+                const typeTag = item.type === 'incidencia' ? '[INC]' : '[TAR]';
+                return `<option value="${escapeHtml(item.id)}">${escapeHtml(item.code)} ${typeTag} · ${escapeHtml(item.title)} (${escapeHtml(item.assignee || 'Sin asignar')})</option>`;
+              })
+              .join('')}
+          </select>
+          <button type="submit" class="btn btn--secondary btn--sm" ${availableItems.length === 0 ? 'disabled' : ''}>
+            🔗 Vincular existente
+          </button>
+        </form>
+
+        <div class="project-list">
+          ${
+            linkedItems.length === 0
+              ? '<p style="color:var(--text-muted);font-size:0.84rem;margin:6px 0">Todavía no hay tareas vinculadas a este proyecto. Vincula una existente o crea una nueva con el botón superior.</p>'
+              : linkedItems
+                  .map((item) => {
+                    const subInfo = getSubtaskSummary(item);
+                    const prMeta = PRIORITY_CONFIG[item.priority] || PRIORITY_CONFIG.media;
+                    return `
+                <div class="project-task-card">
+                  <div class="project-task-card__head">
+                    <div class="project-task-card__title-block">
+                      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                        <span class="project-task-card__code${item.type === 'incidencia' ? ' project-task-card__code--incidencia' : ''}">${escapeHtml(item.code)}</span>
+                        <span class="priority-badge priority-badge--${escapeHtml(item.priority)}">${escapeHtml(prMeta.label)}</span>
+                        <span style="font-size:0.76rem;color:var(--text-secondary)">👤 ${escapeHtml(item.assignee || 'Sin asignar')}</span>
+                        ${item.dueDate ? `<span style="font-size:0.76rem;color:var(--text-secondary)">📅 ${escapeHtml(item.dueDate)}</span>` : ''}
+                      </div>
+                      <span class="project-task-card__title">${escapeHtml(item.title)}</span>
+                    </div>
+
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <select class="select select--sm" data-proj-task-status="${escapeHtml(item.id)}" aria-label="Estado de la tarea">
+                        ${Object.entries(STATUS_CONFIG)
+                          .map(
+                            ([k, v]) =>
+                              `<option value="${k}"${item.status === k ? ' selected' : ''}>${escapeHtml(v.label)}</option>`
+                          )
+                          .join('')}
+                      </select>
+                      <button type="button" class="btn btn--secondary btn--xs" data-proj-task-edit="${escapeHtml(item.id)}">Editar / Subtareas</button>
+                      <button type="button" class="btn btn--ghost btn--xs" data-proj-task-unlink="${escapeHtml(item.id)}" title="Desvincular del proyecto (no borra la tarea)">Desvincular</button>
+                    </div>
+                  </div>
+
+                  ${
+                    subInfo.total > 0
+                      ? `
+                    <div class="project-task-card__subtasks">
+                      <span style="font-size:0.72rem;font-weight:700;color:var(--text-muted)">SUBTAREAS (${subInfo.done}/${subInfo.total})</span>
+                      ${subInfo.list
+                        .map(
+                          (sub) => `
+                        <label class="project-subtask-row${sub.done ? ' is-done' : ''}">
+                          <input type="checkbox" data-proj-subtask-toggle="${escapeHtml(item.id)}::${escapeHtml(sub.id)}"${sub.done ? ' checked' : ''} />
+                          <span>${escapeHtml(sub.title)}${sub.dueDate ? ` · (${escapeHtml(sub.dueDate)})` : ''}</span>
+                        </label>
+                      `
+                        )
+                        .join('')}
+                    </div>
+                  `
+                      : ''
+                  }
+                </div>
+              `;
+                  })
+                  .join('')
+          }
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderProjectTrackingTab(project) {
+  const logs = [...(project.trackingLog || [])].sort((a, b) =>
+    String(b.date || '').localeCompare(String(a.date || ''))
+  );
+  const today = getTodayIso();
+
+  dom.projectDetailBody.innerHTML = `
+    <article class="panel-card">
+      <header class="panel-card__header">
+        <div>
+          <h3 class="panel-card__title">Bitácora de seguimiento del proyecto</h3>
+          <p class="panel-card__subtitle">Registra avances, decisiones clave, actas de reunión y riesgos o bloqueos cronológicamente.</p>
+        </div>
+      </header>
+      <div class="panel-card__body">
+        <form class="project-inline-form" id="projectLogForm" autocomplete="off" style="flex-direction:column;align-items:stretch">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <select id="projLogTypeInput" class="select" style="max-width:190px" aria-label="Tipo de seguimiento">
+              ${PROJECT_LOG_TYPES.map(
+                (t) => `<option value="${t}">${escapeHtml(PROJECT_LOG_META[t]?.label || t)}</option>`
+              ).join('')}
+            </select>
+            <input type="date" id="projLogDateInput" class="input" value="${escapeHtml(today)}" style="max-width:170px" aria-label="Fecha del apunte" />
+            <button type="submit" class="btn btn--primary btn--sm" style="margin-left:auto">+ Registrar apunte</button>
+          </div>
+          <textarea id="projLogNoteInput" class="textarea" rows="2" placeholder="Describe el avance, acuerdo tomado en reunión o riesgo detectado..." maxlength="1500" required></textarea>
+        </form>
+
+        <div class="project-list">
+          ${
+            logs.length === 0
+              ? '<p style="color:var(--text-muted);font-size:0.84rem;margin:6px 0">Aún no hay apuntes en el seguimiento de este proyecto.</p>'
+              : logs
+                  .map(
+                    (entry) => `
+                <div class="project-log-entry project-log-entry--${escapeHtml(entry.type || 'avance')}">
+                  <div class="project-log-entry__head">
+                    <span>
+                      <strong>${escapeHtml(PROJECT_LOG_META[entry.type]?.label || 'Avance')}</strong>
+                      · 📅 ${escapeHtml(entry.date || '')}
+                      ${entry.author ? ` · 👤 ${escapeHtml(entry.author)}` : ''}
+                    </span>
+                    <button type="button" class="btn btn--ghost btn--xs" data-proj-log-delete="${escapeHtml(entry.id)}" title="Eliminar apunte">✕</button>
+                  </div>
+                  <p class="project-log-entry__note">${escapeHtml(entry.note)}</p>
+                </div>
+              `
+                  )
+                  .join('')
+          }
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderProjectDocumentsTab(project) {
+  const docs = Array.isArray(project.documents) ? project.documents : [];
+
+  dom.projectDetailBody.innerHTML = `
+    <article class="panel-card">
+      <header class="panel-card__header">
+        <div>
+          <h3 class="panel-card__title">Gestión documental del proyecto</h3>
+          <p class="panel-card__subtitle">Sube pliegos, actas, informes o documentación técnica (máx. 20 MB por archivo, almacenado en Supabase Storage).</p>
+        </div>
+      </header>
+      <div class="panel-card__body">
+        <form class="project-inline-form" id="projectDocUploadForm">
+          <select id="projDocCategorySelect" class="select" style="max-width:190px" aria-label="Categoría del documento">
+            ${PROJECT_DOC_CATEGORIES.map(
+              (c) => `<option value="${c}">${escapeHtml(PROJECT_DOC_CATEGORY_META[c]?.label || c)}</option>`
+            ).join('')}
+          </select>
+          <input type="file" id="projDocFileInput" class="input" multiple aria-label="Seleccionar archivos del proyecto" />
+          <button type="submit" id="btnUploadProjectDoc" class="btn btn--primary btn--sm">↑ Subir documento</button>
+        </form>
+
+        <div class="project-list">
+          ${
+            docs.length === 0
+              ? '<p style="color:var(--text-muted);font-size:0.84rem;margin:6px 0">No hay documentos adjuntos en este proyecto todavía.</p>'
+              : docs
+                  .map((doc) => {
+                    const ext = String(doc.extension || 'file').toLowerCase();
+                    const variant = getFileBadgeVariant(ext);
+                    const catLabel = PROJECT_DOC_CATEGORY_META[doc.category]?.label || 'General';
+                    const dateStr = String(doc.uploadedAt || '').slice(0, 10);
+                    return `
+                <div class="project-doc-row">
+                  <div class="project-doc-row__info">
+                    <span class="file-ext-badge file-ext-badge--${escapeHtml(variant)}">${escapeHtml(ext.toUpperCase())}</span>
+                    <div style="min-width:0">
+                      <div class="project-doc-row__name">${escapeHtml(doc.name)}</div>
+                      <div class="project-doc-row__meta">
+                        <span class="project-scope-tag" style="padding:1px 6px;font-size:0.68rem">${escapeHtml(catLabel)}</span>
+                        · ${escapeHtml(formatFileSize(doc.size || 0))}
+                        ${dateStr ? ` · ${escapeHtml(dateStr)}` : ''}
+                        ${doc.uploadedBy ? ` · ${escapeHtml(doc.uploadedBy)}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="project-doc-row__actions">
+                    <button type="button" class="btn btn--secondary btn--xs" data-proj-doc-preview="${escapeHtml(doc.id)}">👁 Ver</button>
+                    <button type="button" class="btn btn--ghost btn--xs" data-proj-doc-download="${escapeHtml(doc.id)}">↓ Descargar</button>
+                    <button type="button" class="btn btn--danger-ghost btn--xs" data-proj-doc-delete="${escapeHtml(doc.id)}">Eliminar</button>
+                  </div>
+                </div>
+              `;
+                  })
+                  .join('')
+          }
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+async function persistProjectUpdate(project, patch, successMsg = '') {
+  if (!canCurrentUserAccessProjects() || !project) return null;
+  try {
+    const saved = await storage.saveProject({ ...project, ...patch, id: project.id });
+    state.projects = state.projects.map((p) => (p.id === saved.id ? saved : p));
+    renderAll();
+    if (successMsg) showToast(successMsg);
+    return saved;
+  } catch (err) {
+    showToast(err?.message || 'No se pudo guardar el proyecto.', { variant: 'error' });
+    return null;
+  }
+}
+
+async function handleProjectDocUpload(project, files, category) {
+  if (!project || !files || files.length === 0) {
+    showToast('Selecciona al menos un archivo para subir.', { variant: 'error' });
+    return;
+  }
+  const uploader = getCurrentChatIdentity()?.name || getLoggedInEmailClean() || 'Usuario';
+  const newDocs = [...(project.documents || [])];
+  let uploadedCount = 0;
+  const rejected = [];
+
+  for (const file of Array.from(files)) {
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      rejected.push(file.name);
+      continue;
+    }
+    const dotIdx = file.name.lastIndexOf('.');
+    const ext =
+      dotIdx > 0 && dotIdx < file.name.length - 1
+        ? file.name.slice(dotIdx + 1).toLowerCase().slice(0, 12)
+        : '';
+    const docId = createProjectSubId('pdoc');
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 80);
+    const storageKey = `projects/${project.id}/${docId}-${safeName}`;
+    try {
+      await storage.saveAttachmentBlob(storageKey, file);
+      newDocs.unshift({
+        id: docId,
+        name: file.name,
+        category: PROJECT_DOC_CATEGORIES.includes(category) ? category : 'otro',
+        mimeType: file.type || 'application/octet-stream',
+        size: file.size || 0,
+        extension: ext,
+        storageKey,
+        uploadedAt: new Date().toISOString(),
+        uploadedBy: uploader,
+      });
+      uploadedCount += 1;
+    } catch (uploadErr) {
+      showToast(`Error subiendo ${file.name}: ${uploadErr.message}`, { variant: 'error' });
+    }
+  }
+
+  if (rejected.length > 0) {
+    showToast(`Superan el límite de 20 MB: ${rejected.join(', ')}`, { variant: 'error' });
+  }
+  if (uploadedCount > 0) {
+    await persistProjectUpdate(
+      project,
+      { documents: newDocs },
+      uploadedCount === 1 ? 'Documento subido al proyecto' : `${uploadedCount} documentos subidos al proyecto`
+    );
+  }
+}
+
+function exportSingleProjectPdf(projectId) {
+  const project = getProjectById(projectId);
+  if (!project) return;
+  try {
+    const result = buildProjectPdfReport({
+      workspaceName: state.settings.workspaceName || 'TeamFlow',
+      workspaceTagline: state.settings.workspaceTagline || '',
+      project,
+      items: state.items,
+      orientation: 'portrait',
+    });
+    triggerBlobDownload(result.blob, result.filename);
+    showToast(`Informe PDF de ${project.code} descargado (${result.pageCount} pág.)`);
+  } catch (err) {
+    showToast(err?.message || 'No se pudo generar el informe PDF del proyecto.', { variant: 'error' });
+  }
+}
+
+function exportPortfolioProjectsPdf() {
+  const list = getFilteredProjects();
+  if (list.length === 0) {
+    showToast('No hay proyectos visibles para incluir en el informe PDF.', { variant: 'error' });
+    return;
+  }
+  try {
+    const result = buildProjectsPortfolioPdfReport({
+      workspaceName: state.settings.workspaceName || 'TeamFlow',
+      workspaceTagline: state.settings.workspaceTagline || '',
+      projects: list,
+      items: state.items,
+      orientation: 'portrait',
+    });
+    triggerBlobDownload(result.blob, result.filename);
+    showToast(`Informe PDF de cartera descargado (${list.length} proyectos)`);
+  } catch (err) {
+    showToast(err?.message || 'No se pudo generar el informe PDF de cartera.', { variant: 'error' });
+  }
+}
+
+function setProjectModalEntity(entityCode, fallbackName = '') {
+  const cleanCode = String(entityCode || '').trim();
+  if (!cleanCode) {
+    if (dom.projectEntityCode) dom.projectEntityCode.value = '';
+    if (dom.projectEntitySearch) dom.projectEntitySearch.value = '';
+    if (dom.projectEntityHint) {
+      dom.projectEntityHint.textContent = 'Proyecto interno del servicio (sin entidad vinculada).';
+    }
+    if (dom.btnClearProjectEntity) dom.btnClearProjectEntity.hidden = true;
+    return;
+  }
+  const ent = getEntityByCode(cleanCode);
+  const code = ent?.code || cleanCode;
+  const name = ent?.name || fallbackName || cleanCode;
+  if (dom.projectEntityCode) dom.projectEntityCode.value = code;
+  if (dom.projectEntitySearch) dom.projectEntitySearch.value = `${code} · ${name}`;
+  if (dom.projectEntityHint) dom.projectEntityHint.textContent = `Vinculado a la entidad ${code} · ${name}.`;
+  if (dom.btnClearProjectEntity) dom.btnClearProjectEntity.hidden = false;
+}
+
+function closeProjectEntityDropdown() {
+  if (dom.projectEntityDropdown) dom.projectEntityDropdown.hidden = true;
+}
+
+function renderProjectEntityDropdown(query = '') {
+  if (!dom.projectEntityDropdown) return;
+  const q = normalizeSearchText(query);
+  const currentCode = dom.projectEntityCode?.value.trim() || '';
+  const activeEntities = state.entities.filter((e) => e.active !== false);
+  const matches = q
+    ? activeEntities.filter((e) => normalizeSearchText(`${e.code} ${e.name}`).includes(q))
+    : activeEntities;
+  const sliced = matches.slice(0, 35);
+
+  if (sliced.length === 0) {
+    dom.projectEntityDropdown.innerHTML =
+      '<div class="entity-combobox__empty">Sin coincidencias en el catálogo de entidades.</div>';
+  } else {
+    dom.projectEntityDropdown.innerHTML = sliced
+      .map(
+        (ent) => `
+          <button type="button" class="entity-combobox__option${ent.code === currentCode ? ' is-selected' : ''}" data-proj-entity-opt="${escapeHtml(ent.code)}" role="option">
+            <span class="entity-combobox__option-main">
+              <span class="entity-code-chip">${escapeHtml(ent.code)}</span>
+              <span class="entity-combobox__option-name">${escapeHtml(ent.name)}</span>
+            </span>
+          </button>
+        `
+      )
+      .join('');
+  }
+  dom.projectEntityDropdown.hidden = false;
+}
+
+function populateProjectModalPeople(selectedLead = '', selectedTeam = []) {
+  const profiles = getCombinedProfiles().filter((p) => p.active !== false);
+  const names = Array.from(new Set(profiles.map((p) => p.name).filter(Boolean))).sort((a, b) =>
+    a.localeCompare(b, 'es')
+  );
+  if (selectedLead && !names.includes(selectedLead)) names.unshift(selectedLead);
+
+  if (dom.projectLead) {
+    dom.projectLead.innerHTML = [
+      '<option value="">Sin responsable principal</option>',
+      ...names.map(
+        (name) =>
+          `<option value="${escapeHtml(name)}"${name === selectedLead ? ' selected' : ''}>${escapeHtml(name)}</option>`
+      ),
+    ].join('');
+  }
+
+  if (dom.projectTeamMembersGrid) {
+    const selectedSet = new Set(Array.isArray(selectedTeam) ? selectedTeam : []);
+    dom.projectTeamMembersGrid.innerHTML =
+      names.length === 0
+        ? '<span style="font-size:0.8rem;color:var(--text-muted)">No hay perfiles de equipo disponibles.</span>'
+        : names
+            .map(
+              (name) => `
+          <label class="project-team-option">
+            <input type="checkbox" name="projectTeamMember" value="${escapeHtml(name)}"${selectedSet.has(name) ? ' checked' : ''} />
+            <span>${escapeHtml(name)}</span>
+          </label>
+        `
+            )
+            .join('');
+  }
+}
+
+function openCreateProjectModal() {
+  if (!canCurrentUserAccessProjects()) {
+    showToast('Solo el Jefe de Servicio y los administradores pueden crear proyectos.', { variant: 'error' });
+    return;
+  }
+  state.editingProjectId = null;
+  if (dom.projectForm) dom.projectForm.reset();
+  if (dom.projectId) dom.projectId.value = '';
+  if (dom.projectNameError) dom.projectNameError.hidden = true;
+  if (dom.projectStatus) dom.projectStatus.value = 'planificacion';
+  if (dom.projectPriority) dom.projectPriority.value = 'media';
+  if (dom.projectStartDate) dom.projectStartDate.value = getTodayIso();
+  if (dom.projectTargetDate) dom.projectTargetDate.value = '';
+  const defaultLead = resolveLoggedInMemberName() || '';
+  populateProjectModalPeople(defaultLead, []);
+  setProjectModalEntity('', '');
+  closeProjectEntityDropdown();
+
+  if (dom.projectModalTitle) dom.projectModalTitle.textContent = 'Nuevo proyecto';
+  if (dom.projectModalSubtitle) {
+    dom.projectModalSubtitle.textContent =
+      'Define responsable, equipo colaborador, alcance (entidad o interno) y fechas clave.';
+  }
+  if (dom.btnSubmitProject) dom.btnSubmitProject.textContent = 'Crear proyecto';
+  if (dom.btnDeleteProjectModal) dom.btnDeleteProjectModal.hidden = true;
+  if (dom.projectModalBackdrop) dom.projectModalBackdrop.hidden = false;
+  dom.projectName?.focus();
+}
+
+function openEditProjectModal(projectId) {
+  if (!canCurrentUserAccessProjects()) return;
+  const project = getProjectById(projectId);
+  if (!project) return;
+  state.editingProjectId = project.id;
+  if (dom.projectId) dom.projectId.value = project.id;
+  if (dom.projectNameError) dom.projectNameError.hidden = true;
+  if (dom.projectName) dom.projectName.value = project.name || '';
+  if (dom.projectStatus) dom.projectStatus.value = project.status || 'planificacion';
+  if (dom.projectPriority) dom.projectPriority.value = project.priority || 'media';
+  if (dom.projectStartDate) dom.projectStartDate.value = project.startDate || '';
+  if (dom.projectTargetDate) dom.projectTargetDate.value = project.targetDate || '';
+  if (dom.projectDescription) dom.projectDescription.value = project.description || '';
+  populateProjectModalPeople(project.leadName || '', project.teamMembers || []);
+  setProjectModalEntity(project.entityCode || '', project.entityName || '');
+  closeProjectEntityDropdown();
+
+  if (dom.projectModalTitle) dom.projectModalTitle.textContent = `Editar ${project.code}`;
+  if (dom.projectModalSubtitle) {
+    dom.projectModalSubtitle.textContent = 'Actualiza los datos generales del proyecto.';
+  }
+  if (dom.btnSubmitProject) dom.btnSubmitProject.textContent = 'Guardar cambios';
+  if (dom.btnDeleteProjectModal) dom.btnDeleteProjectModal.hidden = false;
+  if (dom.projectModalBackdrop) dom.projectModalBackdrop.hidden = false;
+  dom.projectName?.focus();
+}
+
+function closeProjectModal() {
+  closeProjectEntityDropdown();
+  state.editingProjectId = null;
+  if (dom.projectModalBackdrop) dom.projectModalBackdrop.hidden = true;
+}
+
+async function handleSaveProjectForm(event) {
+  event.preventDefault();
+  if (!canCurrentUserAccessProjects()) return;
+  if (dom.projectNameError) dom.projectNameError.hidden = true;
+
+  const name = String(dom.projectName?.value || '').trim();
+  if (!name) {
+    if (dom.projectNameError) {
+      dom.projectNameError.textContent = 'Introduce un nombre descriptivo para el proyecto.';
+      dom.projectNameError.hidden = false;
+    }
+    dom.projectName?.focus();
+    return;
+  }
+
+  const entityCode = String(dom.projectEntityCode?.value || '').trim();
+  const ent = entityCode ? getEntityByCode(entityCode) : null;
+  const entityName = entityCode ? ent?.name || entityCode : '';
+  const leadName = String(dom.projectLead?.value || '').trim();
+  const teamMembers = Array.from(
+    dom.projectTeamMembersGrid?.querySelectorAll('input[name="projectTeamMember"]:checked') || []
+  )
+    .map((el) => el.value)
+    .filter((n) => n && n !== leadName);
+
+  const existing = state.editingProjectId ? getProjectById(state.editingProjectId) : null;
+  const payload = {
+    ...(existing || {}),
+    name,
+    status: dom.projectStatus?.value || 'planificacion',
+    priority: dom.projectPriority?.value || 'media',
+    leadName,
+    teamMembers,
+    entityCode,
+    entityName,
+    startDate: dom.projectStartDate?.value.trim() || '',
+    targetDate: dom.projectTargetDate?.value.trim() || '',
+    description: dom.projectDescription?.value.trim() || '',
+  };
+
+  if (dom.btnSubmitProject) dom.btnSubmitProject.disabled = true;
+  try {
+    const saved = await storage.saveProject(payload);
+    if (existing) {
+      state.projects = state.projects.map((p) => (p.id === saved.id ? saved : p));
+      showToast(`${saved.code} actualizado correctamente`);
+    } else {
+      state.projects = [saved, ...state.projects];
+      state.activeProjectId = saved.id;
+      state.projectDetailTab = 'overview';
+      showToast(`Proyecto ${saved.code} creado correctamente`);
+    }
+    closeProjectModal();
+    renderAll();
+  } catch (err) {
+    showToast(err?.message || 'Error al guardar el proyecto.', { variant: 'error' });
+  } finally {
+    if (dom.btnSubmitProject) dom.btnSubmitProject.disabled = false;
+  }
+}
+
+function confirmDeleteProject(projectId) {
+  const project = getProjectById(projectId);
+  if (!project) return;
+  openConfirmDialog({
+    title: 'Eliminar proyecto',
+    text: `¿Seguro que deseas eliminar ${project.code} ("${project.name}") y sus documentos adjuntos? Las tareas del servicio vinculadas NO se borrarán.`,
+    buttonLabel: 'Eliminar proyecto',
+    onConfirm: async () => {
+      await storage.deleteProject(project.id);
+      state.projects = state.projects.filter((p) => p.id !== project.id);
+      if (state.activeProjectId === project.id) state.activeProjectId = null;
+      closeProjectModal();
+      renderAll();
+      showToast(`Proyecto ${project.code} eliminado`);
+    },
+  });
+}
+
+/* ==========================================================================
    Renderizado Global
    ========================================================================== */
 
@@ -6073,6 +7378,8 @@ function renderAll() {
     renderCalendarSection();
   } else if (state.section === 'estadisticas') {
     renderEstadisticasSection();
+  } else if (state.section === 'proyectos') {
+    renderProjectsSection();
   } else if (state.section === 'chat') {
     renderChatSection();
   } else if (state.section === 'equipo') {
@@ -6127,6 +7434,20 @@ async function loadInitialData() {
     } catch (chatErr) {
       state.chatMessages = [];
       state.chatLoadError = chatErr.message || 'Ejecuta supabase_chat.sql en Supabase para activar el chat.';
+    }
+
+    if (canCurrentUserAccessProjects()) {
+      try {
+        state.projects = await storage.getProjects();
+        state.projectsLoadError = null;
+      } catch (projErr) {
+        state.projects = [];
+        state.projectsLoadError =
+          projErr.message || 'Ejecuta supabase_projects.sql en Supabase para activar Proyectos.';
+      }
+    } else {
+      state.projects = [];
+      state.projectsLoadError = null;
     }
 
     renderAll();
@@ -6296,12 +7617,32 @@ async function handleSaveItemForm(event) {
         await Promise.all(removedKeys.map((k) => storage.deleteAttachmentBlob(k)));
       }
       state.items = [created, ...state.items];
+      const pendingProjId = state.pendingProjectLinkId;
+      let linkedProjCode = '';
+      if (pendingProjId) {
+        const targetProj = getProjectById(pendingProjId);
+        if (targetProj && canCurrentUserAccessProjects()) {
+          const nextLinked = Array.from(new Set([...(targetProj.linkedItemIds || []), created.id]));
+          try {
+            const savedProj = await storage.saveProject({ ...targetProj, linkedItemIds: nextLinked });
+            state.projects = state.projects.map((p) => (p.id === savedProj.id ? savedProj : p));
+            linkedProjCode = savedProj.code;
+          } catch {
+            // Si falla la vinculación silenciosa, la tarea igual queda creada
+          }
+        }
+        state.pendingProjectLinkId = null;
+      }
       state.profiles = await storage.getTeamProfiles();
       syncAssigneeSelects();
       syncEntityFilterSelect();
       closeItemModal();
       renderAll();
-      showToast(`${created.code} creado en ${STATUS_CONFIG[created.status].label}`);
+      showToast(
+        linkedProjCode
+          ? `${created.code} creado y vinculado a ${linkedProjCode}`
+          : `${created.code} creado en ${STATUS_CONFIG[created.status].label}`
+      );
     }
   } catch (error) {
     showToast(error.message || 'Error guardando el registro.', { variant: 'error' });
@@ -6365,6 +7706,7 @@ async function buildStandaloneHtmlBundle() {
     'sectionNotas',
     'sectionCalendario',
     'sectionEstadisticas',
+    'sectionProyectos',
     'sectionChat',
     'sectionEquipo',
     'sectionColaboradores',
@@ -7173,6 +8515,7 @@ function closeItemModal() {
   closeItemEntityDropdown();
   dom.itemModalBackdrop.hidden = true;
   state.editingId = null;
+  state.pendingProjectLinkId = null;
   state.draftSubtasks = [];
   state.draftAttachments = [];
   state.removedAttachmentKeys = [];
@@ -8144,6 +9487,8 @@ function bindEvents() {
   dom.btnNewItem.addEventListener('click', () => {
     if (state.section === 'notas') {
       openCreateNoteModal();
+    } else if (state.section === 'proyectos') {
+      openCreateProjectModal();
     } else if (state.section === 'chat') {
       openNewChatModal();
     } else if (
@@ -8217,6 +9562,7 @@ function bindEvents() {
         state.settings = await storage.saveSettings({ adminEmails: emails });
         applySettingsToUi();
         await refreshChatMessages({ silent: true });
+        await refreshProjects({ silent: true });
         try {
           state.notes = await storage.getNotes();
         } catch {
@@ -8225,7 +9571,7 @@ function bindEvents() {
         renderAll();
         showToast(
           emails.length > 0
-            ? `Administradores guardados (${emails.length}) · aplicado a Chat y Notas`
+            ? `Administradores guardados (${emails.length}) · aplicado a Chat, Notas, Calendario y Proyectos`
             : 'Lista de administradores vaciada'
         );
       } catch (error) {
@@ -9620,10 +10966,435 @@ function bindEvents() {
     });
   }
 
+  // =========================================================================
+  // Sección Proyectos (Cartera, Detalle, Tabs, Documentos y Modal)
+  // =========================================================================
+  if (dom.btnRetryProjectsLoad) {
+    dom.btnRetryProjectsLoad.addEventListener('click', () => refreshProjects({ silent: false }));
+  }
+
+  document.querySelectorAll('[data-proj-kpi]').forEach((card) => {
+    const activateKpi = () => {
+      const mode = card.dataset.projKpi;
+      if (mode === 'all' || mode === 'milestones') {
+        state.projectFilterStatus = 'all';
+      } else {
+        state.projectFilterStatus = state.projectFilterStatus === mode ? 'all' : mode;
+      }
+      if (dom.projectFilterStatus) dom.projectFilterStatus.value = state.projectFilterStatus;
+      renderProjectsPortfolio();
+    };
+    card.addEventListener('click', activateKpi);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        activateKpi();
+      }
+    });
+  });
+
+  if (dom.projectSearchInput) {
+    dom.projectSearchInput.addEventListener('input', () => {
+      state.projectSearch = dom.projectSearchInput.value;
+      renderProjectsPortfolio();
+    });
+  }
+  if (dom.projectFilterStatus) {
+    dom.projectFilterStatus.addEventListener('change', () => {
+      state.projectFilterStatus = dom.projectFilterStatus.value;
+      renderProjectsPortfolio();
+    });
+  }
+  if (dom.projectFilterEntityScope) {
+    dom.projectFilterEntityScope.addEventListener('change', () => {
+      state.projectFilterEntityScope = dom.projectFilterEntityScope.value;
+      renderProjectsPortfolio();
+    });
+  }
+  if (dom.projectFilterLead) {
+    dom.projectFilterLead.addEventListener('change', () => {
+      state.projectFilterLead = dom.projectFilterLead.value;
+      renderProjectsPortfolio();
+    });
+  }
+  if (dom.btnProjectsPortfolioPdf) {
+    dom.btnProjectsPortfolioPdf.addEventListener('click', exportPortfolioProjectsPdf);
+  }
+  if (dom.btnNewProject) {
+    dom.btnNewProject.addEventListener('click', openCreateProjectModal);
+  }
+
+  if (dom.projectsGrid) {
+    dom.projectsGrid.addEventListener('click', (e) => {
+      const createEmpty = e.target.closest('[data-proj-create-empty]');
+      if (createEmpty) {
+        openCreateProjectModal();
+        return;
+      }
+      const clearFilters = e.target.closest('[data-proj-clear-filters]');
+      if (clearFilters) {
+        state.projectSearch = '';
+        state.projectFilterStatus = 'all';
+        state.projectFilterEntityScope = 'all';
+        state.projectFilterLead = 'all';
+        if (dom.projectSearchInput) dom.projectSearchInput.value = '';
+        if (dom.projectFilterStatus) dom.projectFilterStatus.value = 'all';
+        if (dom.projectFilterEntityScope) dom.projectFilterEntityScope.value = 'all';
+        if (dom.projectFilterLead) dom.projectFilterLead.value = 'all';
+        renderProjectsPortfolio();
+        return;
+      }
+      const pdfBtn = e.target.closest('[data-project-pdf]');
+      if (pdfBtn) {
+        e.stopPropagation();
+        exportSingleProjectPdf(pdfBtn.dataset.projectPdf);
+        return;
+      }
+      const editBtn = e.target.closest('[data-project-edit]');
+      if (editBtn) {
+        e.stopPropagation();
+        openEditProjectModal(editBtn.dataset.projectEdit);
+        return;
+      }
+      const openBtn = e.target.closest('[data-project-open-btn], [data-project-open]');
+      if (openBtn) {
+        const pid = openBtn.dataset.projectOpenBtn || openBtn.dataset.projectOpen;
+        if (pid) {
+          state.activeProjectId = pid;
+          state.projectDetailTab = 'overview';
+          renderProjectsSection();
+        }
+      }
+    });
+  }
+
+  if (dom.btnBackToProjects) {
+    dom.btnBackToProjects.addEventListener('click', () => {
+      state.activeProjectId = null;
+      renderProjectsSection();
+    });
+  }
+
+  if (dom.projectDetailTopActions) {
+    dom.projectDetailTopActions.addEventListener('click', (e) => {
+      if (!state.activeProjectId) return;
+      if (e.target.closest('[data-proj-detail-pdf]')) {
+        exportSingleProjectPdf(state.activeProjectId);
+      } else if (e.target.closest('[data-proj-detail-edit]')) {
+        openEditProjectModal(state.activeProjectId);
+      } else if (e.target.closest('[data-proj-detail-delete]')) {
+        confirmDeleteProject(state.activeProjectId);
+      }
+    });
+  }
+
+  if (dom.projectDetailHeader) {
+    dom.projectDetailHeader.addEventListener('change', async (e) => {
+      if (e.target.id === 'projectDetailQuickStatus') {
+        const project = getProjectById(state.activeProjectId);
+        if (!project) return;
+        const newStatus = e.target.value;
+        await persistProjectUpdate(
+          project,
+          { status: newStatus },
+          `Estado actualizado a ${PROJECT_STATUS_META[newStatus]?.label || newStatus}`
+        );
+      }
+    });
+  }
+
+  if (dom.projectDetailTabs) {
+    dom.projectDetailTabs.addEventListener('click', (e) => {
+      const tabBtn = e.target.closest('[data-project-tab]');
+      if (!tabBtn) return;
+      state.projectDetailTab = tabBtn.dataset.projectTab;
+      const project = getProjectById(state.activeProjectId);
+      if (project) renderProjectDetail(project);
+    });
+  }
+
+  if (dom.projectDetailBody) {
+    dom.projectDetailBody.addEventListener('submit', async (e) => {
+      const project = getProjectById(state.activeProjectId);
+      if (!project) return;
+
+      if (e.target.id === 'projectObjectiveForm') {
+        e.preventDefault();
+        const titleEl = document.getElementById('projObjTitleInput');
+        const metricEl = document.getElementById('projObjMetricInput');
+        const title = String(titleEl?.value || '').trim();
+        if (!title) return;
+        const nextObjectives = [
+          ...(project.objectives || []),
+          {
+            id: createProjectSubId('pobj'),
+            title,
+            targetMetric: String(metricEl?.value || '').trim(),
+            done: false,
+          },
+        ];
+        await persistProjectUpdate(project, { objectives: nextObjectives }, 'Objetivo añadido');
+        return;
+      }
+
+      if (e.target.id === 'projectMilestoneForm') {
+        e.preventDefault();
+        const titleEl = document.getElementById('projMilTitleInput');
+        const dateEl = document.getElementById('projMilDateInput');
+        const notesEl = document.getElementById('projMilNotesInput');
+        const title = String(titleEl?.value || '').trim();
+        if (!title) return;
+        const nextMilestones = [
+          ...(project.milestones || []),
+          {
+            id: createProjectSubId('pmil'),
+            title,
+            dueDate: String(dateEl?.value || '').trim(),
+            status: 'pendiente',
+            notes: String(notesEl?.value || '').trim(),
+          },
+        ];
+        await persistProjectUpdate(project, { milestones: nextMilestones }, 'Hito añadido al proyecto');
+        return;
+      }
+
+      if (e.target.id === 'projectLinkTaskForm') {
+        e.preventDefault();
+        const selectEl = document.getElementById('projLinkTaskSelect');
+        const itemId = String(selectEl?.value || '').trim();
+        if (!itemId) return;
+        const nextLinked = Array.from(new Set([...(project.linkedItemIds || []), itemId]));
+        await persistProjectUpdate(project, { linkedItemIds: nextLinked }, 'Tarea vinculada al proyecto');
+        return;
+      }
+
+      if (e.target.id === 'projectLogForm') {
+        e.preventDefault();
+        const typeEl = document.getElementById('projLogTypeInput');
+        const dateEl = document.getElementById('projLogDateInput');
+        const noteEl = document.getElementById('projLogNoteInput');
+        const note = String(noteEl?.value || '').trim();
+        if (!note) return;
+        const author = getCurrentChatIdentity()?.name || getLoggedInEmailClean() || 'Usuario';
+        const nextLogs = [
+          {
+            id: createProjectSubId('plog'),
+            type: typeEl?.value || 'avance',
+            date: String(dateEl?.value || '').trim() || getTodayIso(),
+            author,
+            note,
+          },
+          ...(project.trackingLog || []),
+        ];
+        await persistProjectUpdate(project, { trackingLog: nextLogs }, 'Apunte de seguimiento registrado');
+        return;
+      }
+
+      if (e.target.id === 'projectDocUploadForm') {
+        e.preventDefault();
+        const fileInput = document.getElementById('projDocFileInput');
+        const catSelect = document.getElementById('projDocCategorySelect');
+        const submitBtn = document.getElementById('btnUploadProjectDoc');
+        if (!fileInput?.files || fileInput.files.length === 0) {
+          showToast('Selecciona uno o varios archivos antes de subir.', { variant: 'error' });
+          return;
+        }
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+          await handleProjectDocUpload(project, fileInput.files, catSelect?.value || 'otro');
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      }
+    });
+
+    dom.projectDetailBody.addEventListener('change', async (e) => {
+      const project = getProjectById(state.activeProjectId);
+      if (!project) return;
+
+      const objCheck = e.target.closest('[data-proj-obj-toggle]');
+      if (objCheck) {
+        const objId = objCheck.dataset.projObjToggle;
+        const nextObjectives = (project.objectives || []).map((o) =>
+          o.id === objId ? { ...o, done: objCheck.checked } : o
+        );
+        await persistProjectUpdate(project, { objectives: nextObjectives });
+        return;
+      }
+
+      const milSelect = e.target.closest('[data-proj-mil-status]');
+      if (milSelect) {
+        const milId = milSelect.dataset.projMilStatus;
+        const nextMilestones = (project.milestones || []).map((m) =>
+          m.id === milId ? { ...m, status: milSelect.value } : m
+        );
+        await persistProjectUpdate(project, { milestones: nextMilestones }, 'Estado del hito actualizado');
+        return;
+      }
+
+      const taskStatusSelect = e.target.closest('[data-proj-task-status]');
+      if (taskStatusSelect) {
+        await handleStatusChange(taskStatusSelect.dataset.projTaskStatus, taskStatusSelect.value);
+        return;
+      }
+
+      const subCheck = e.target.closest('[data-proj-subtask-toggle]');
+      if (subCheck) {
+        const [itemId, subtaskId] = String(subCheck.dataset.projSubtaskToggle || '').split('::');
+        if (itemId && subtaskId) {
+          await handleToggleSubtask(itemId, subtaskId);
+        }
+      }
+    });
+
+    dom.projectDetailBody.addEventListener('click', async (e) => {
+      const project = getProjectById(state.activeProjectId);
+      if (!project) return;
+
+      const jumpTab = e.target.closest('[data-proj-jump-tab]');
+      if (jumpTab) {
+        state.projectDetailTab = jumpTab.dataset.projJumpTab;
+        renderProjectDetail(project);
+        return;
+      }
+
+      const delObj = e.target.closest('[data-proj-obj-delete]');
+      if (delObj) {
+        const objId = delObj.dataset.projObjDelete;
+        const nextObjectives = (project.objectives || []).filter((o) => o.id !== objId);
+        await persistProjectUpdate(project, { objectives: nextObjectives }, 'Objetivo eliminado');
+        return;
+      }
+
+      const delMil = e.target.closest('[data-proj-mil-delete]');
+      if (delMil) {
+        const milId = delMil.dataset.projMilDelete;
+        const nextMilestones = (project.milestones || []).filter((m) => m.id !== milId);
+        await persistProjectUpdate(project, { milestones: nextMilestones }, 'Hito eliminado');
+        return;
+      }
+
+      const createTaskBtn = e.target.closest('[data-proj-create-task]');
+      if (createTaskBtn) {
+        state.pendingProjectLinkId = project.id;
+        openCreateModal({
+          defaultType: 'tarea',
+          defaultAssignee: project.leadName || null,
+          defaultEntityCode: project.entityCode || null,
+        });
+        return;
+      }
+
+      const editTaskBtn = e.target.closest('[data-proj-task-edit]');
+      if (editTaskBtn) {
+        openEditModal(editTaskBtn.dataset.projTaskEdit);
+        return;
+      }
+
+      const unlinkTaskBtn = e.target.closest('[data-proj-task-unlink]');
+      if (unlinkTaskBtn) {
+        const itemId = unlinkTaskBtn.dataset.projTaskUnlink;
+        const nextLinked = (project.linkedItemIds || []).filter((id) => id !== itemId);
+        await persistProjectUpdate(project, { linkedItemIds: nextLinked }, 'Tarea desvinculada del proyecto');
+        return;
+      }
+
+      const delLog = e.target.closest('[data-proj-log-delete]');
+      if (delLog) {
+        const logId = delLog.dataset.projLogDelete;
+        const nextLogs = (project.trackingLog || []).filter((l) => l.id !== logId);
+        await persistProjectUpdate(project, { trackingLog: nextLogs }, 'Apunte eliminado');
+        return;
+      }
+
+      const previewDoc = e.target.closest('[data-proj-doc-preview]');
+      if (previewDoc) {
+        const doc = (project.documents || []).find((d) => d.id === previewDoc.dataset.projDocPreview);
+        if (doc) await openDocPreviewModal(doc);
+        return;
+      }
+
+      const downloadDoc = e.target.closest('[data-proj-doc-download]');
+      if (downloadDoc) {
+        const doc = (project.documents || []).find((d) => d.id === downloadDoc.dataset.projDocDownload);
+        if (doc) await downloadAttachment(doc);
+        return;
+      }
+
+      const delDoc = e.target.closest('[data-proj-doc-delete]');
+      if (delDoc) {
+        const doc = (project.documents || []).find((d) => d.id === delDoc.dataset.projDocDelete);
+        if (!doc) return;
+        openConfirmDialog({
+          title: 'Eliminar documento del proyecto',
+          text: `¿Seguro que deseas eliminar "${doc.name}" de este proyecto?`,
+          buttonLabel: 'Eliminar',
+          onConfirm: async () => {
+            if (doc.storageKey) {
+              try {
+                await storage.deleteAttachmentBlob(doc.storageKey);
+              } catch {
+                // Continuar aunque el binario ya no exista
+              }
+            }
+            const nextDocs = (project.documents || []).filter((d) => d.id !== doc.id);
+            await persistProjectUpdate(project, { documents: nextDocs }, 'Documento eliminado');
+          },
+        });
+      }
+    });
+  }
+
+  // Modal Proyecto
+  if (dom.projectForm) dom.projectForm.addEventListener('submit', handleSaveProjectForm);
+  if (dom.btnCloseProjectModal) dom.btnCloseProjectModal.addEventListener('click', closeProjectModal);
+  if (dom.btnCancelProjectModal) dom.btnCancelProjectModal.addEventListener('click', closeProjectModal);
+  if (dom.projectModalBackdrop) {
+    dom.projectModalBackdrop.addEventListener('click', (e) => {
+      if (e.target === dom.projectModalBackdrop) closeProjectModal();
+    });
+  }
+  if (dom.btnDeleteProjectModal) {
+    dom.btnDeleteProjectModal.addEventListener('click', () => {
+      if (state.editingProjectId) confirmDeleteProject(state.editingProjectId);
+    });
+  }
+  if (dom.projectEntitySearch) {
+    dom.projectEntitySearch.addEventListener('focus', () => {
+      renderProjectEntityDropdown(dom.projectEntitySearch.value);
+    });
+    dom.projectEntitySearch.addEventListener('input', () => {
+      if (!dom.projectEntitySearch.value.trim()) {
+        setProjectModalEntity('', '');
+      }
+      renderProjectEntityDropdown(dom.projectEntitySearch.value);
+    });
+  }
+  if (dom.projectEntityDropdown) {
+    dom.projectEntityDropdown.addEventListener('click', (e) => {
+      const opt = e.target.closest('[data-proj-entity-opt]');
+      if (!opt) return;
+      setProjectModalEntity(opt.dataset.projEntityOpt);
+      closeProjectEntityDropdown();
+    });
+  }
+  if (dom.btnClearProjectEntity) {
+    dom.btnClearProjectEntity.addEventListener('click', () => {
+      setProjectModalEntity('', '');
+      closeProjectEntityDropdown();
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (dom.projectEntityPicker && !dom.projectEntityPicker.contains(e.target)) {
+      closeProjectEntityDropdown();
+    }
+  });
+
   // Atajos de teclado
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!dom.confirmModalBackdrop.hidden) closeConfirmModal();
+      else if (dom.projectModalBackdrop && !dom.projectModalBackdrop.hidden) closeProjectModal();
       else if (dom.newChatModalBackdrop && !dom.newChatModalBackdrop.hidden) closeNewChatModal();
       else if (dom.pdfReportModalBackdrop && !dom.pdfReportModalBackdrop.hidden) closePdfReportModal();
       else if (dom.docPreviewBackdrop && !dom.docPreviewBackdrop.hidden) closeDocPreviewModal();
@@ -9639,6 +11410,7 @@ function bindEvents() {
     }
 
     const modalOpen =
+      (dom.projectModalBackdrop && !dom.projectModalBackdrop.hidden) ||
       (dom.newChatModalBackdrop && !dom.newChatModalBackdrop.hidden) ||
       (dom.pdfReportModalBackdrop && !dom.pdfReportModalBackdrop.hidden) ||
       (dom.docPreviewBackdrop && !dom.docPreviewBackdrop.hidden) ||
@@ -9656,6 +11428,7 @@ function bindEvents() {
     if (e.key.toLowerCase() === 'n') {
       e.preventDefault();
       if (state.section === 'notas') openCreateNoteModal();
+      else if (state.section === 'proyectos') openCreateProjectModal();
       else if (state.section === 'chat') openNewChatModal();
       else openCreateModal();
     } else if (e.key === '/' && ['tablero', 'tareas', 'incidencias'].includes(state.section)) {
@@ -9664,6 +11437,9 @@ function bindEvents() {
     } else if (e.key === '/' && state.section === 'notas') {
       e.preventDefault();
       dom.noteSearchInput?.focus();
+    } else if (e.key === '/' && state.section === 'proyectos' && !state.activeProjectId) {
+      e.preventDefault();
+      dom.projectSearchInput?.focus();
     } else if (e.key === '/' && state.section === 'chat') {
       e.preventDefault();
       dom.chatSearchInput?.focus();
