@@ -6959,7 +6959,13 @@ function renderProjectDocumentsTab(project) {
               (c) => `<option value="${c}">${escapeHtml(PROJECT_DOC_CATEGORY_META[c]?.label || c)}</option>`
             ).join('')}
           </select>
-          <input type="file" id="projDocFileInput" class="input" multiple aria-label="Seleccionar archivos del proyecto" />
+          <div class="project-file-picker">
+            <input type="file" id="projDocFileInput" class="project-file-picker__input" multiple aria-label="Seleccionar archivos del proyecto" />
+            <label for="projDocFileInput" class="btn btn--primary btn--sm project-file-picker__btn">
+              📎 Elegir documentos
+            </label>
+            <span class="project-file-picker__status" id="projDocFileLabel">Ningún archivo seleccionado</span>
+          </div>
           <button type="submit" id="btnUploadProjectDoc" class="btn btn--primary btn--sm">↑ Subir documento</button>
         </form>
 
@@ -11209,6 +11215,24 @@ function bindEvents() {
     });
 
     dom.projectDetailBody.addEventListener('change', async (e) => {
+      if (e.target.id === 'projDocFileInput') {
+        const label = document.getElementById('projDocFileLabel');
+        if (label) {
+          const files = e.target.files;
+          if (!files || files.length === 0) {
+            label.textContent = 'Ningún archivo seleccionado';
+            label.classList.remove('has-files');
+          } else if (files.length === 1) {
+            label.textContent = files[0].name;
+            label.classList.add('has-files');
+          } else {
+            label.textContent = `${files.length} archivos seleccionados`;
+            label.classList.add('has-files');
+          }
+        }
+        return;
+      }
+
       const project = getProjectById(state.activeProjectId);
       if (!project) return;
 

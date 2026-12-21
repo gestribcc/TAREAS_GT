@@ -8494,6 +8494,51 @@ code {
   gap: 6px;
 }
 
+.project-file-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 240px;
+  flex-wrap: wrap;
+}
+
+.project-file-picker__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.project-file-picker__btn {
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.project-file-picker__input:focus-visible + .project-file-picker__btn {
+  outline: 2px solid var(--emerald-bright);
+  outline-offset: 2px;
+}
+
+.project-file-picker__status {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 320px;
+}
+
+.project-file-picker__status.has-files {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 /* Modal Proyecto: selector multi-miembro */
 .project-team-picker {
   display: grid;
