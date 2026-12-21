@@ -184,7 +184,7 @@ const SECTION_META = Object.freeze({
   },
   equipo: {
     eyebrow: 'ORGANIZACIÓN · CARGA INDIVIDUAL',
-    title: 'Fichas del equipo',
+    title: 'Fichas de equipos',
     subtitle: 'Consulta la ficha individual de cada miembro con sus tareas asignadas, avance y cambio rápido de estado.',
     ctaLabel: 'Nuevo registro',
   },
