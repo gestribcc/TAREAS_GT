@@ -1174,6 +1174,10 @@ function updateSettingsNavVisibility() {
   if (dom.navConfiguracion) dom.navConfiguracion.hidden = !isChief;
   if (dom.navEstadisticas) dom.navEstadisticas.hidden = !isChief;
   if (dom.navProyectos) dom.navProyectos.hidden = !canProjects;
+  if (dom.btnQuickImport) dom.btnQuickImport.hidden = !isChief;
+  if (dom.btnQuickExport) dom.btnQuickExport.hidden = !isChief;
+  if (dom.btnSettingsImport) dom.btnSettingsImport.hidden = !isChief;
+  if (dom.btnSettingsExport) dom.btnSettingsExport.hidden = !isChief;
   if (!isChief && (state.section === 'configuracion' || state.section === 'estadisticas')) {
     setActiveSection('resumen');
   } else if (!canProjects && state.section === 'proyectos') {
@@ -7658,6 +7662,10 @@ async function handleSaveItemForm(event) {
 }
 
 async function handleExportJson() {
+  if (!isCurrentUserServiceChief()) {
+    showToast('Solo el Jefe de Servicio puede exportar copias JSON.', { variant: 'error' });
+    return;
+  }
   try {
     const snapshot = await storage.exportSnapshot();
     const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
@@ -7991,6 +7999,11 @@ function selectAllGeneratedHtml() {
 }
 
 async function handleImportJsonFile(file) {
+  if (!isCurrentUserServiceChief()) {
+    if (dom.importFileInput) dom.importFileInput.value = '';
+    showToast('Solo el Jefe de Servicio puede importar copias JSON.', { variant: 'error' });
+    return;
+  }
   if (!file) return;
   try {
     const text = await file.text();
@@ -9509,7 +9522,13 @@ function bindEvents() {
     }
   });
   dom.btnQuickExport.addEventListener('click', handleExportJson);
-  dom.btnQuickImport.addEventListener('click', () => dom.importFileInput.click());
+  dom.btnQuickImport.addEventListener('click', () => {
+    if (!isCurrentUserServiceChief()) {
+      showToast('Solo el Jefe de Servicio puede importar copias JSON.', { variant: 'error' });
+      return;
+    }
+    dom.importFileInput.click();
+  });
   dom.importFileInput.addEventListener('change', (e) => handleImportJsonFile(e.target.files?.[0]));
 
   // Configuración
@@ -9588,7 +9607,13 @@ function bindEvents() {
 
   dom.btnSettingsDownloadHtml.addEventListener('click', handleDownloadStandaloneHtml);
   dom.btnSettingsExport.addEventListener('click', handleExportJson);
-  dom.btnSettingsImport.addEventListener('click', () => dom.importFileInput.click());
+  dom.btnSettingsImport.addEventListener('click', () => {
+    if (!isCurrentUserServiceChief()) {
+      showToast('Solo el Jefe de Servicio puede importar copias JSON.', { variant: 'error' });
+      return;
+    }
+    dom.importFileInput.click();
+  });
   dom.btnSettingsClearAll.addEventListener('click', () => {
     openConfirmDialog({
       title: 'Borrar datos y empezar de cero',
