@@ -664,6 +664,60 @@ code {
   line-height: 1.1;
 }
 
+.sidebar__brand-logo {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.brand-logo {
+  display: block;
+  height: 34px;
+  width: auto;
+  max-width: 150px;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.brand-logo--on-dark {
+  display: block;
+}
+
+.brand-logo--on-light {
+  display: none;
+}
+
+:root[data-theme='esmeralda-nordica'] .sidebar .brand-logo--on-dark {
+  display: none;
+}
+
+:root[data-theme='esmeralda-nordica'] .sidebar .brand-logo--on-light {
+  display: block;
+}
+
+.auth-brand-logo {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.auth-brand-logo .brand-logo {
+  height: 44px;
+  max-width: 180px;
+}
+
+:root[data-theme='esmeralda-nordica'] .auth-brand-logo .brand-logo--on-dark,
+:root[data-theme='arena-editorial'] .auth-brand-logo .brand-logo--on-dark {
+  display: none;
+}
+
+:root[data-theme='esmeralda-nordica'] .auth-brand-logo .brand-logo--on-light,
+:root[data-theme='arena-editorial'] .auth-brand-logo .brand-logo--on-light {
+  display: block;
+}
+
 .sidebar__tagline {
   margin: 2px 0 0;
   font-size: 9.5px;
