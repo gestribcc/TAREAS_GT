@@ -674,7 +674,7 @@ code {
   display: block;
   height: 34px;
   width: auto;
-  max-width: 150px;
+  max-width: 196px;
   object-fit: contain;
   user-select: none;
   -webkit-user-drag: none;
@@ -704,8 +704,8 @@ code {
 }
 
 .auth-brand-logo .brand-logo {
-  height: 44px;
-  max-width: 180px;
+  height: 42px;
+  max-width: 220px;
 }
 
 :root[data-theme='esmeralda-nordica'] .auth-brand-logo .brand-logo--on-dark,
